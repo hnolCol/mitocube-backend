@@ -100,14 +100,6 @@ class RunListModel(BaseModel):
     aggregated_on : Optional[str] = None
     instruments : List[RunListInstrumentModel] = []
     
-    # @field_validator('user_tag', mode="after")
-    # def check_user(cls, v : List[str]|str, field):
-    #     ""
-    #     if v is None:
-            
-    #         return cls.user_tag
-    
-    
     
 
 class RunListResponseModel(RunListModel):
