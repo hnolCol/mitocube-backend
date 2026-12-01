@@ -931,14 +931,7 @@ class Neo4JAttributes(AttributesABC):
         query = "MATCH (a:Attribute)-[:HAS_TRAIT]->(t:Trait) "
         
         where_clauses = []
-        # params = {}
-
-        # if search_string is not None:
-        #     params["search_string"] = search_string.lower()
-        # if min_state is not None:
-        #     params["min_state"] = min_state
-        # if attribute_groups is not None:
-        #     params["attribute_groups"] = attribute_groups
+       
 
         if attribute_tags is not None:
             where_clauses.append("a.tag IN $attribute_tags")
