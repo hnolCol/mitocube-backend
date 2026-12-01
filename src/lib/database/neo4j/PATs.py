@@ -3,7 +3,7 @@ from typing import List, Optional, Tuple
 from neo4j import Driver, Result
 
 from config.models.pat import PATResponseModel
-from lib.database.abstract.PATs import PATABC, hash_pat_token
+from lib.database.abstract.PATs import PATABC, generate_pat_token, hash_pat_token
 from services.random_generators import get_random_string
 
 

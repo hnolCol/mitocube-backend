@@ -89,6 +89,6 @@ def test_get_linked_submission_tag():
 
 
 def test_new_submission_model_has_optional_linked_submission_tag():
-    field = NewSubmissionModel.model_fields["linked_submission_tag"]
+    field = NewSubmissionModel.model_fields["linked_submission_tags"]
     assert field.default is None
     assert field.is_required() is False
