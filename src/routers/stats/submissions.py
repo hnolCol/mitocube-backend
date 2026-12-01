@@ -431,6 +431,7 @@ def get_submission_heartbeat(
             cumulative.append(HeartbeatCumulativeModel(
                 date=day.strftime("%Y-%m-%d"),
                 counts=counts))
+        # return plain dicts: the Mongo-backed runtime cache cannot encode pydantic models
         return HeartbeatResponseModel(
             total_submissions=len(submissions),
             generated_at=generated_at,
@@ -440,7 +441,7 @@ def get_submission_heartbeat(
                 user_tag=submission.get("user_tag"),
                 sample_count=submission["sample_count"],
                 history=[HeartbeatEventModel(state_tag=event["state_tag"], since=event["since"]) for event in submission["history"]]) for submission in submissions],
-            cumulative=cumulative)
+            cumulative=cumulative).model_dump()
     return get_submission_stats_cached(
         key_data={"endpoint": "heartbeat", "days": days},
         compute_fn=compute,
