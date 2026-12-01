@@ -541,6 +541,33 @@ class Neo4JUser(UserABC):
             print("Query finding resulted in an error " + str(e))
             return []
         return users
+    
+    def find_by_submission_scope(self, scope_tags : List[str], search_string : str = None, roles : List[int] = None, limit : int = 40) -> List[str]:
+        """Finds users that created or collaborate on at least one submission within the
+        given scope tags, filtered like find()."""
+        query = "MATCH (u:User) "
+        conditions = ["EXISTS { MATCH (u)-[:CREATED|COLLABORATES]->(s:Submission) WHERE s.tag IN $scope_tags }"]
+        if search_string is not None and len(search_string) > 0:
+            conditions.append("u.s CONTAINS toLower($search_string)")
+        if roles is not None and len(roles) > 0:
+            conditions.append("u.role IN $roles")
+        query += "WHERE " + " AND ".join(conditions) + " "
+        query += "RETURN u.tag "
+        if limit is not None:
+            query += "LIMIT $limit"
+        try:
+            users = self._driver.execute_query(query,
+                                        database_="neo4j",
+                                        routing_="r",
+                                        result_transformer_= Result.value,
+                                        search_string= search_string.lower() if search_string is not None else None,
+                                        roles = roles,
+                                        scope_tags = scope_tags,
+                                        limit = limit)
+        except Exception as e:
+            print("Query finding resulted in an error " + str(e))
+            return []
+        return users
 
     def update(self, tag: str, user_props: Dict) -> bool:
         """Updates properties of a user by tag.

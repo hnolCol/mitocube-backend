@@ -98,7 +98,7 @@ def _build_stats_filter(submission_var : str, user_tags : List[str] = None, ca_t
     where = []
     params = {}
     if user_tags is not None and len(user_tags) > 0:
-        where.append(f"EXISTS {{ MATCH (u:User)-[:CREATED|COLLABORATES]->({submission_var}) WHERE u.tag IN $user_tags }}")
+        where.append(f"EXISTS {{ MATCH (u:User)-[:CREATED|COLLABORATES|VIEWER]->({submission_var}) WHERE u.tag IN $user_tags }}")
         params["user_tags"] = user_tags
     if ca_tags is not None and len(ca_tags) > 0:
         ca_match = [f"EXISTS {{ MATCH ({submission_var})-[:HAS_APPLICATION]->(ca:ConditionApplication) WHERE ca.tag IN $ca_tags }}"]
@@ -1706,6 +1706,9 @@ class Neo4JSubmissions(SubmissionsABC):
             "MATCH (c:User {tag : collaborator_tag}) "
             "MERGE (c)-[r:COLLABORATES]->(submission) "
             "SET r.created_at = timestamp() "
+            "WITH c, r, submission "
+            "OPTIONAL MATCH (c)-[v:VIEWER]->(submission) "
+            "DELETE v "
             "RETURN true "
         )
         r = self._driver.execute_query(query, routing_="w", tag=tag, collaborator_tags=collaborator_tags, result_transformer_=Result.value)
@@ -1722,13 +1725,22 @@ class Neo4JSubmissions(SubmissionsABC):
         r = self._driver.execute_query(query, routing_="r", tag=tag, result_transformer_=Result.value)
         return r
 
+    def get_viewer_tags(self, tag: str) -> List[str]:
+        "Returns the user tags of the read-only viewers of the submission (granted via explore access requests)."
+        query = (
+            "MATCH (u:User)-[:VIEWER]->(s:Submission {tag : $tag}) "
+            "RETURN u.tag ORDER BY u.tag "
+        )
+        r = self._driver.execute_query(query, routing_="r", tag=tag, result_transformer_=Result.value)
+        return r
+
     def remove_collaborator(self, tag: str, user_tag: str) -> bool:
-        "Removes the collaboration access (COLLABORATES) of the given user for the submission. Returns False when the user was not a collaborator."
+        "Removes the access (COLLABORATES and VIEWER edges) of the given user for the submission. Returns False when the user had no access."
         query = (
             "MATCH (s:Submission {tag : $tag}) "
-            "MATCH (u:User {tag : $user_tag})-[collab:COLLABORATES]->(s) "
-            "DELETE collab "
-            "RETURN count(collab) AS removed "
+            "MATCH (u:User {tag : $user_tag})-[access:COLLABORATES|VIEWER]->(s) "
+            "DELETE access "
+            "RETURN count(access) AS removed "
         )
         r = self._driver.execute_query(query, routing_="w", tag=tag, user_tag=user_tag, result_transformer_=Result.data)
         invalidate_cached_scope(user_tag)
@@ -2215,7 +2227,8 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
         rel = {
             "creator": "CREATED",
             "collaborator": "COLLABORATES",
-            "any": "CREATED|COLLABORATES",
+            "viewer": "VIEWER",
+            "any": "CREATED|COLLABORATES|VIEWER",
         }[role]
 
         query = (
@@ -2635,7 +2648,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
         query = (
             "MATCH (u:User {tag: $user_tag}), (submission:Submission {tag: $submission_tag}) "
             "RETURN "
-            "  EXISTS { (u)-[:CREATED|COLLABORATES]->(submission) } "
+            " EXISTS { (u)-[:CREATED|COLLABORATES|VIEWER]->(submission) } "
             "  OR EXISTS { (u)-[:MEMBER_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(:User)-[:CREATED]->(submission) } "
             "  OR EXISTS { MATCH (u)-[:MEMBER_OF]->(c:Consortium)<-[share:SHARED_WITH]-(submission) "
             "              WHERE share.status = 'approved' "
@@ -2901,7 +2914,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
 
         # ---- user filter ----
         if user_tags is not None:
-            rel = {"creator": "CREATED", "collaborator": "COLLABORATES", "any": "CREATED|COLLABORATES"}[user_role]
+            rel = {"creator": "CREATED", "collaborator": "COLLABORATES", "viewer": "VIEWER", "any": "CREATED|COLLABORATES|VIEWER"}[user_role]
             where.append(f"EXISTS {{ MATCH (u:User)-[:{rel}]->(submission) WHERE u.tag IN $user_tags }}")
             params["user_tags"] = user_tags
 

@@ -281,8 +281,9 @@ class Neo4JResearchGroup(ResearchGroupABC):
     def get_shared_submissions_overview(self, user_tag : str) -> List[Dict]:
         """Returns the sharing overview for the head (PI): one entry per submission created by
         the user or by a member of a group they head, with the submission and owner tags, the
-        consortiums the submission is shared with (approved and pending) and the collaborating
-        users (via approved collaboration requests, excluding the owner)."""
+        consortiums the submission is shared with (approved and pending), the collaborating
+        users and the read-only viewers granted via approved explore access requests
+        (both excluding the owner)."""
         query = (
             "MATCH (owner:User)-[:CREATED]->(s:Submission) "
             "WHERE owner.tag = $user_tag "
@@ -292,10 +293,14 @@ class Neo4JResearchGroup(ResearchGroupABC):
             "     [x IN collect(DISTINCT CASE WHEN sh.status = 'approved' THEN c.tag END) WHERE x IS NOT NULL] AS consortium_tags, "
             "     [x IN collect(DISTINCT CASE WHEN sh.status = 'pending' THEN c.tag END) WHERE x IS NOT NULL] AS pending_consortium_tags "
             "OPTIONAL MATCH (collaborator:User)-[:COLLABORATES]->(s) "
-            "WITH s, owner, consortium_tags, pending_consortium_tags, collect(DISTINCT collaborator.tag) AS all_collaborators "
+            "OPTIONAL MATCH (viewer:User)-[:VIEWER]->(s) "
+            "WITH s, owner, consortium_tags, pending_consortium_tags, "
+            "     collect(DISTINCT collaborator.tag) AS all_collaborators, "
+            "     collect(DISTINCT viewer.tag) AS all_viewers "
             "RETURN s.tag AS submission_tag, owner.tag AS owner_tag, consortium_tags, "
             "       pending_consortium_tags, "
-            "       [x IN all_collaborators WHERE x <> owner.tag] AS collaborator_tags "
+            "       [x IN all_collaborators WHERE x <> owner.tag] AS collaborator_tags, "
+            "       [x IN all_viewers WHERE x <> owner.tag] AS viewer_tags "
             "ORDER BY s.tag "
         )
         r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, result_transformer_=Result.data)
@@ -340,7 +345,8 @@ class Neo4JResearchGroup(ResearchGroupABC):
     def set_explore_disabled(self, tag : str, disabled : bool) -> bool:
         """Sets whether the head (PI) of the research group disabled the explore
         visibility of the groups submissions. Requires the head (PI) of the group or a curator (router enforced).
-        When disabling, all collaboration access (COLLABORATES) of the groups submissions is revoked and
+        When disabling, all explore viewer access (VIEWER edges) of the groups submissions is revoked and
+        manually added collaborators (COLLABORATES) keep their access;
         pending collaboration requests for them are deleted, mirroring disagreeing to consortium terms
         revoking the consortium shares."""
         if not self.exists(tag): raise ValueError(f"Research group with tag {tag} does not exist.")
@@ -353,12 +359,12 @@ class Neo4JResearchGroup(ResearchGroupABC):
         if disabled and len(r) > 0:
             revoke_query = (
                 "MATCH (rg:ResearchGroup {tag : $tag})<-[:MEMBER_OF]-(:User)-[:CREATED]->(s:Submission) "
-                "OPTIONAL MATCH (u:User)-[collab:COLLABORATES]->(s) "
-                "DELETE collab "
+                "OPTIONAL MATCH (u:User)-[viewer:VIEWER]->(s) "
+                "DELETE viewer "
                 "WITH DISTINCT s "
                 "OPTIONAL MATCH (cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s) "
                 "WHERE cr.status = 'pending' "
-                "DELETE cr "
+                "DETACH DELETE cr "
                 "RETURN true "
             )
             self._driver.execute_query(revoke_query, routing_ = "w", tag = tag)
@@ -478,8 +484,9 @@ class Neo4JResearchGroup(ResearchGroupABC):
     def get_sharing_overview(self) -> List[Dict]:
         """Returns the platform-wide sharing overview for admins and curators: one entry per
         submission shared in any way, with the submission and owner tags, the owners research
-        groups, the approved and pending consortium shares, the collaborating users (explore
-        view shares) and the pending collaboration requests"""
+        groups, the approved and pending consortium shares, the collaborating users, the
+        read-only viewers granted via approved explore access requests and the pending
+        collaboration requests"""
         query = (
             "MATCH (owner:User)-[:CREATED]->(s:Submission) "
             "OPTIONAL MATCH (s)-[sh:SHARED_WITH]->(c:Consortium) "
@@ -489,17 +496,19 @@ class Neo4JResearchGroup(ResearchGroupABC):
             "     [x IN collect(DISTINCT CASE WHEN sh.status = 'pending' THEN c.tag END) WHERE x IS NOT NULL] AS pending_consortium_tags, "
             "     [x IN collect(DISTINCT og.tag) WHERE x IS NOT NULL] AS owner_group_tags "
             "OPTIONAL MATCH (collaborator:User)-[:COLLABORATES]->(s) "
+            "OPTIONAL MATCH (viewer:User)-[:VIEWER]->(s) "
             "WITH s, owner, consortium_tags, pending_consortium_tags, owner_group_tags, "
-            "     [x IN collect(DISTINCT CASE WHEN collaborator.tag IS NOT NULL AND collaborator.tag <> owner.tag THEN collaborator.tag END) WHERE x IS NOT NULL] AS collaborator_tags "
+            "     [x IN collect(DISTINCT CASE WHEN collaborator.tag IS NOT NULL AND collaborator.tag <> owner.tag THEN collaborator.tag END) WHERE x IS NOT NULL] AS collaborator_tags, "
+            "     [x IN collect(DISTINCT CASE WHEN viewer.tag IS NOT NULL AND viewer.tag <> owner.tag THEN viewer.tag END) WHERE x IS NOT NULL] AS viewer_tags "
             "OPTIONAL MATCH (cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s) "
             "WHERE cr.status = 'pending' "
-            "WITH s, owner, consortium_tags, pending_consortium_tags, owner_group_tags, collaborator_tags, "
+            "WITH s, owner, consortium_tags, pending_consortium_tags, owner_group_tags, collaborator_tags, viewer_tags, "
             "     collect(DISTINCT {requested_by: cr.requested_by, requested_for_user_tag: cr.requested_for_user_tag, requested_for_group_tag: cr.requested_for_group_tag, created_at: cr.created_at}) AS requests "
-            "WITH s, owner, consortium_tags, pending_consortium_tags, owner_group_tags, collaborator_tags, "
+            "WITH s, owner, consortium_tags, pending_consortium_tags, owner_group_tags, collaborator_tags, viewer_tags, "
             "     [r IN requests WHERE r.requested_by IS NOT NULL] AS pending_collaboration_requests "
-            "WHERE size(consortium_tags) > 0 OR size(pending_consortium_tags) > 0 OR size(collaborator_tags) > 0 OR size(pending_collaboration_requests) > 0 "
+            "WHERE size(consortium_tags) > 0 OR size(pending_consortium_tags) > 0 OR size(collaborator_tags) > 0 OR size(viewer_tags) > 0 OR size(pending_collaboration_requests) > 0 "
             "RETURN s.tag AS submission_tag, owner.tag AS owner_tag, owner_group_tags, consortium_tags, "
-            "       pending_consortium_tags, collaborator_tags, pending_collaboration_requests "
+            "       pending_consortium_tags, collaborator_tags, viewer_tags, pending_collaboration_requests "
             "ORDER BY s.tag "
         )
         r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.data)

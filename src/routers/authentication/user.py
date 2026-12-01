@@ -126,6 +126,28 @@ def query_user_db(search_string : str = None, roles : str = None, limit : int = 
         except ValueError:
             raise HTTPException(422, "Invalid user role provided.")
     return db.users.find(search_string, roles=roles, limit=limit)
+
+@router.get("/q/scope")
+def query_user_db_in_submission_scope(search_string : str = None, roles : str = None, limit : int = 40, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]:
+    """Query users restricted to those that created or collaborate on submissions within the
+    requesting user's submission scope (own research group, own/collaborated submissions,
+    consortium-shared and published submissions). Curators/admins get the unscoped result.
+
+    Parameters are identical to /q.
+    """
+    try:
+        roles = APIParamInt(param=roles).param
+    except ValueError:
+        raise HTTPException(422, "Invalid user role provided.")
+    if roles is not None:
+        try:
+            roles = [int(UserRolesEnum(role)) for role in roles]
+        except ValueError:
+            raise HTTPException(422, "Invalid user role provided.")
+    scope_tags = db.submission_filter.get_user_submission_scope_tags(user_tag = user.tag)
+    if scope_tags is None:
+        return db.users.find(search_string, roles=roles, limit=limit)
+    return db.users.find_by_submission_scope(scope_tags, search_string=search_string, roles=roles, limit=limit)
     
 @router.post("/pw", summary="Allows users to change the password for themselves.")
 def change_password(updated_pw: Dict[str, str], user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):

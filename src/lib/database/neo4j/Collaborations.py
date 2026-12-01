@@ -151,8 +151,8 @@ class Neo4JCollaborations(CollaborationsABC):
 
     def approve_collaboration_request(self, request_tag : str, approved_by : str) -> bool:
         """Approves a pending collaboration request. The requested user or all
-        members of the requested research group are added as collaborators of
-        the submission and the request status is set to approved.
+        members of the requested research group are granted read-only viewer access
+        (VIEWER) of the submission and the request status is set to approved.
         If require_pi_approval_for_collaboration_requests is enabled, the request
         needs the approval of the head (PI) of the requesting users research group
         IN ADDITION to the approval of the submission owner: the first approval is
@@ -178,7 +178,7 @@ class Neo4JCollaborations(CollaborationsABC):
                 r = self._driver.execute_query(status_query, routing_="w", request_tag = request_tag,
                                                 approved_by = approved_by, result_transformer_=Result.value)
                 if len(r) > 0:
-                    self._grant_collaborators(request_tag, request)
+                    self._grant_viewers(request_tag, request)
                     return True
                 mark_query = (
                     "MATCH (cr:CollaborationRequest {tag : $request_tag}) "
@@ -199,7 +199,7 @@ class Neo4JCollaborations(CollaborationsABC):
                 r = self._driver.execute_query(status_query, routing_="w", request_tag = request_tag,
                                                 approved_by = approved_by, result_transformer_=Result.value)
                 if len(r) > 0:
-                    self._grant_collaborators(request_tag, request)
+                    self._grant_viewers(request_tag, request)
                     return True
                 mark_query = (
                     "MATCH (cr:CollaborationRequest {tag : $request_tag}) "
@@ -221,7 +221,7 @@ class Neo4JCollaborations(CollaborationsABC):
             )
             self._driver.execute_query(status_query, routing_="w", request_tag = request_tag,
                                        approved_by = approved_by, result_transformer_=Result.value)
-            self._grant_collaborators(request_tag, request)
+            self._grant_viewers(request_tag, request)
             return True
 
         if not is_owner_side:
@@ -234,7 +234,7 @@ class Neo4JCollaborations(CollaborationsABC):
         )
         self._driver.execute_query(status_query, routing_="w", request_tag = request_tag,
                                    approved_by = approved_by, result_transformer_=Result.value)
-        self._grant_collaborators(request_tag, request)
+        self._grant_viewers(request_tag, request)
         return True
 
     def _is_owner_or_head_of_owner(self, user_tag : str, request : "CollaborationRequestModel") -> bool:
@@ -259,11 +259,12 @@ class Neo4JCollaborations(CollaborationsABC):
                                        result_transformer_=Result.value)
         return bool(r[0]) if len(r) > 0 else False
 
-    def _grant_collaborators(self, request_tag : str, request : "CollaborationRequestModel") -> None:
+    def _grant_viewers(self, request_tag : str, request : "CollaborationRequestModel") -> None:
         """Adds the requested user or all members of the requested research group
-        as collaborators of the submission."""
+        as read-only viewers (VIEWER) of the submission. Viewers get read access only:
+        they are not collaborators and are not notified about state changes."""
         submission_tag = request.submission_tag
-        collaborator_tags : List[str] = []
+        viewer_tags : List[str] = []
         if request.requested_for_group_tag:
             group_query = (
                 "MATCH (rg:ResearchGroup {tag : $group_tag})<-[:MEMBER_OF]-(u:User) "
@@ -271,27 +272,27 @@ class Neo4JCollaborations(CollaborationsABC):
             )
             gr = self._driver.execute_query(group_query, group_tag = request.requested_for_group_tag,
                                             result_transformer_=Result.value)
-            collaborator_tags = gr[0] if len(gr) > 0 and gr[0] else []
+            viewer_tags = gr[0] if len(gr) > 0 and gr[0] else []
         elif request.requested_for_user_tag:
-            collaborator_tags = [request.requested_for_user_tag]
+            viewer_tags = [request.requested_for_user_tag]
         else:
-            collaborator_tags = [request.requested_by]
-        if not collaborator_tags:
+            viewer_tags = [request.requested_by]
+        if not viewer_tags:
             return
         add_query = (
             "MATCH (s:Submission {tag : $submission_tag}) "
-            "UNWIND $collaborator_tags as collaborator_tag "
-            "MATCH (u:User {tag : collaborator_tag}) "
-            "MERGE (u)-[r:COLLABORATES]->(s) "
+            "UNWIND $viewer_tags as viewer_tag "
+            "MATCH (u:User {tag : viewer_tag}) "
+            "MERGE (u)-[r:VIEWER]->(s) "
             "ON CREATE SET r.created_at = timestamp(), r.via_collaboration_request = true "
             "RETURN count(r) "
         )
         self._driver.execute_query(add_query, routing_="w",
                                    submission_tag = submission_tag,
-                                   collaborator_tags = collaborator_tags,
+                                   viewer_tags = viewer_tags,
                                    result_transformer_=Result.value)
-        for collaborator_tag in collaborator_tags:
-            invalidate_cached_scope(collaborator_tag)
+        for viewer_tag in viewer_tags:
+            invalidate_cached_scope(viewer_tag)
 
     def deny_collaboration_request(self, request_tag : str) -> bool:
         query = (
@@ -371,12 +372,12 @@ class Neo4JCollaborations(CollaborationsABC):
                 "MATCH (xu:User)-[:CREATED]->(s) "
                 "MATCH (xu)-[:MEMBER_OF]->(xrg:ResearchGroup) "
                 "WHERE xrg.explore_scope = 'GROUPS' "
-                "AND NOT EXISTS { MATCH (viewer:User {tag : $current_user_tag})-[:MEMBER_OF]->(vrg:ResearchGroup), (vrg)-[:EXPLORE_VISIBLE_TO]->(xrg) } } "
+                "AND NOT ( EXISTS { MATCH (viewer:User {tag : $current_user_tag})-[:MEMBER_OF]->(xrg) } OR EXISTS { MATCH (viewer:User {tag : $current_user_tag})-[:MEMBER_OF]->(vrg:ResearchGroup), (xrg)-[:EXPLORE_VISIBLE_TO]->(vrg) } ) } "
             )
         query += (
             "WITH s, "
             "[ca_tag IN $ca_tags WHERE COUNT { (s)-[:HAS_APPLICATION|HAS_SAMPLE*1..2]->(:ConditionApplication {tag : ca_tag}) } > 0] AS matched_ca_tags, "
-            "[user_tag IN $user_tags WHERE COUNT { (:User {tag : user_tag})-[:CREATED|COLLABORATES]->(s) } > 0] AS matched_user_tags "
+            "[user_tag IN $user_tags WHERE COUNT { (:User {tag : user_tag})-[:CREATED|COLLABORATES|VIEWER]->(s) } > 0] AS matched_user_tags "
         )
         params = {"limit" : limit, "ca_tags" : ca_tags, "user_tags" : user_tags}
         if current_user_tag is not None:
@@ -457,7 +458,7 @@ class Neo4JCollaborations(CollaborationsABC):
                 "MATCH (xu:User)-[:CREATED]->(s) "
                 "MATCH (xu)-[:MEMBER_OF]->(xrg:ResearchGroup) "
                 "WHERE xrg.explore_scope = 'GROUPS' "
-                "AND NOT EXISTS { MATCH (viewer:User {tag : $current_user_tag})-[:MEMBER_OF]->(vrg:ResearchGroup), (vrg)-[:EXPLORE_VISIBLE_TO]->(xrg) } } "
+                "AND NOT ( EXISTS { MATCH (viewer:User {tag : $current_user_tag})-[:MEMBER_OF]->(xrg) } OR EXISTS { MATCH (viewer:User {tag : $current_user_tag})-[:MEMBER_OF]->(vrg:ResearchGroup), (xrg)-[:EXPLORE_VISIBLE_TO]->(vrg) } ) } "
             )
         query += (
             "MATCH (s)-[:HAS_APPLICATION|HAS_SAMPLE*1..2]->(ca:ConditionApplication) "
