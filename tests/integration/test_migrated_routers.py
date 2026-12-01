@@ -7,6 +7,7 @@ dependency_overrides with a fake database.
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,6 +25,12 @@ class FakeDB:
         self.news = FakeNewsDB()
         self.timeline = FakeTimelineDB()
         self.submission = FakeSubmissionDB()
+        self.research_groups = FakeResearchGroupDB()
+
+
+class FakeResearchGroupDB:
+    def find(self, user_tags=None, limit=None):
+        return []
 
 
 class FakeNewsDB:
@@ -31,14 +38,17 @@ class FakeNewsDB:
         self.items = {"news-1": {"tag": "news-1", "content": "Hello", "user_tag": "abcdefgh"}}
         self.deleted = []
 
-    def find(self, order, limit):
+    def find(self, order, limit, research_group_tags=None):
         return ["news-1"]
 
     def exists(self, tag):
         return tag in self.items
 
     def get(self, tag):
-        return self.items.get(tag)
+        item = self.items.get(tag)
+        if item is None:
+            return None
+        return SimpleNamespace(**item, research_group_tag=None)
 
 
 class FakeTimelineDB:

@@ -54,6 +54,9 @@ class FakeSubmissionDB:
     def exists(self, tag=None):
         return True
 
+    def get_creator(self, tag=None):
+        return "abcdefgh"
+
     def edit_condition_applications(self, tag, attribute_trees):
         self.edited_trees = attribute_trees
         return True

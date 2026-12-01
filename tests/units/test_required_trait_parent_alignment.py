@@ -22,6 +22,8 @@ class FakeDriver:
     def execute_query(self, query=None, query_=None, **kwargs):
         q = " ".join((query if query is not None else query_).split())
         self.calls.append((q, kwargs))
+        if "IS_CHILD" in q and "ancestor" in q:
+            return []
         if "OPTIONAL MATCH (a:Attribute)-[:HAS_TRAIT]->(t:Trait" in q:
             tags = kwargs.get("required_trait_tags", [])
             return [[t, self._owner_map.get(t, [])] for t in tags]
