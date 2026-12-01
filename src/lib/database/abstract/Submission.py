@@ -206,6 +206,30 @@ class SubmissionsABC(ABC):
         pass
 
     @abstractmethod
+    def get_heartbeat(self) -> List[Dict]:
+        """Returns for every submission its full state-change history, creation
+        timestamp and sample count.
+
+        Returns
+        -------
+        List[Dict]
+            List of dictionaries with the following structure:
+            ```
+            {
+                "submission_tag": str,
+                "created_at": float,
+                "sample_count": int,
+                "history": [
+                    {"state_tag": int, "since": float}
+                ]
+            }
+            ```
+            The history is ordered ascending by the state-change timestamp, the
+            submissions are ordered newest first.
+        """
+        pass
+
+    @abstractmethod
     def get_current_state_durations(self, states : List[SubmissionStatesEnums] = None) -> List[Dict]:
         """Returns for every submission whose current state is one of the given states
         how long it has been in that state, together with its sample count and creator.

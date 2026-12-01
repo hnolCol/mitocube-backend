@@ -1,4 +1,5 @@
 from pydantic import BaseModel
+from typing import Dict, List
 
 class DistResponseModel(BaseModel):
     min : float
@@ -25,3 +26,23 @@ class YearQuantileResponseModel(BaseModel):
     q75 : float
     max : float
     N : int
+
+class HeartbeatEventModel(BaseModel):
+    state_tag : int
+    since : float
+
+class HeartbeatSubmissionModel(BaseModel):
+    submission_tag : str
+    created_at : float
+    sample_count : int
+    history : List[HeartbeatEventModel]
+
+class HeartbeatCumulativeModel(BaseModel):
+    date : str
+    counts : Dict[str, int]
+
+class HeartbeatResponseModel(BaseModel):
+    total_submissions : int
+    generated_at : float
+    submissions : List[HeartbeatSubmissionModel]
+    cumulative : List[HeartbeatCumulativeModel]

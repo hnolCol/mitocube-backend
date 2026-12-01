@@ -605,6 +605,28 @@ class Neo4JSubmissions(SubmissionsABC):
         r = self._driver.execute_query(query, routing_="r", state_tags = state_tags, result_transformer_=Result.value)
         return r
 
+    def get_heartbeat(self) -> List[Dict]:
+        """Returns for every submission its full state-change history (state tag and
+        timestamp of the change), together with its creation timestamp and its sample count.
+        The history is ordered ascending by the state-change timestamp, the submissions
+        are ordered descending by creation timestamp (newest first)."""
+        query = (
+            "MATCH (submission:Submission) "
+            "OPTIONAL MATCH (submission)-[r:IN_STATE]->(state:State) "
+            "WHERE r.created_at IS NOT NULL "
+            "WITH submission, collect({state_tag: state.tag, since: r.created_at}) AS rels "
+            "WITH submission, [rel IN rels WHERE rel.state_tag IS NOT NULL | rel] AS history "
+            "OPTIONAL MATCH (submission)-[:HAS_SAMPLE]->(sample:Sample) "
+            "WHERE coalesce(sample.excluded, false) = false AND coalesce(sample.lost, false) = false "
+            "RETURN {submission_tag: submission.tag, created_at: submission.created_at, "
+            "sample_count: count(DISTINCT sample), history: history} AS heartbeat "
+            "ORDER BY submission.created_at DESC, submission.tag ASC "
+        )
+        r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value)
+        for entry in r:
+            entry["history"] = sorted(entry["history"], key=lambda rel: rel["since"])
+        return r
+
     def has_genotypes(self, tag : str) -> bool:
         """Checks if the submission has genotypes associated with it."""
         query = (
