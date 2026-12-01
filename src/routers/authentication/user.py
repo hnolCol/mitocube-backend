@@ -302,13 +302,61 @@ def count_user_submissions(user_tag : str, user : UserModel = Depends(get_user_f
 
 ## inconsistent!  - change to have user_label in url 
 
-@router.post("/{user_tag}/block", summary="Block a user. Requires admin rights.")
+@router.post("/{user_tag}/block", summary="Block a user and grant the PI of the user's research group the same access rights. Requires admin rights.")
 def block_user(user_tag : str, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
-    """Blocks the user. Limited to admin users."""
+    """Blocks the user. Limited to admin users.
+
+    The user is not deleted. To make sure the user's work stays accessible,
+    the heads (PI) of the user's research groups are added as collaborators
+    to all submissions the user owns or collaborates on, giving them the same
+    access rights as the blocked user.
+    """
+    db_user = db.users.get_user_by_tag(user_tag)
+    if db_user is None:
+        raise user_not_found
+
+    pi_tags = []
+    for group_tag in db_user.research_group_tags:
+        for head_tag in db.research_groups.get_heads(tag = group_tag):
+            if head_tag != user_tag and head_tag not in pi_tags:
+                pi_tags.append(head_tag)
+
+    transferred_submissions = []
+    if len(pi_tags) > 0:
+        for role in ["creator", "collaborator"]:
+            for submission_tag in db.submissions.filter_by_user(user_tags = [user_tag], role = role, limit = None, ordered = False):
+                db.submissions.set_collaborators(tag = submission_tag, collaborator_tags = pi_tags, replace = False)
+                if submission_tag not in transferred_submissions:
+                    transferred_submissions.append(submission_tag)
+
     db.users.block_user_by_tag(tag = user_tag)
-    #UserDB.block_user_by_label(user_props.label)
-    
-    
+    return {"success" : True, "pi_tags" : pi_tags, "transferred_submission_tags" : transferred_submissions}
+
+
+@router.post("/{user_tag}/unblock", summary="Unblock a user. Requires admin rights.")
+def unblock_user(user_tag : str, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
+    """Unblocks a previously blocked user so they can login again.
+    Limited to admin users."""
+    if not db.users.exists(tag = user_tag):
+        raise user_not_found
+    if not db.users.unblock_user_by_tag(tag = user_tag):
+        raise HTTPException(status_code=500, detail="Could not unblock user.")
+    return {"success" : True}
+
+
+@router.post("/{user_tag}/request_email_verification", summary="Requires the user to verify their email address at the next login. Requires admin rights.")
+def request_email_verification(user_tag : str, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
+    """Resets the user's email verification timestamp so that the next login
+    requires a fresh verification code sent to the user's email address.
+    Limited to admin users, e.g. to periodically confirm that users still
+    have access to their registered email address."""
+    if not db.users.exists(tag = user_tag):
+        raise user_not_found
+    if not db.users.set_email_verified_at(tag = user_tag, verified_at = None):
+        raise HTTPException(status_code=500, detail="Could not request email verification.")
+    return {"success" : True}
+
+
 @router.post("/{user_tag}/role", summary="Change the role of a user. Requires admin rights.")
 def change_user_role(user_tag : str, role : int, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)) -> bool:
     """Changes the role of a user. Limited to admin users."""

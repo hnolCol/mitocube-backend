@@ -80,6 +80,18 @@ class UserABC(ABC):
         ""
     
     @abstractmethod
+    def unblock_user_by_tag(self, tag : str) -> bool:
+        """Unblocks a user so they can login again."""
+
+    @abstractmethod
+    def set_last_login(self, tag : str) -> bool:
+        """Stores the time of a successful login for the user."""
+
+    @abstractmethod
+    def set_email_verified_at(self, tag : str, verified_at : float | None = None) -> bool:
+        """Stores when the user last proved access to their email address."""
+    
+    @abstractmethod
     def count_by_year(self, year : int) -> int:
         """The number of users created in the given calendar year.
 

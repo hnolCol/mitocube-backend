@@ -69,6 +69,7 @@ def enable_mfa(payload: MFAEnableRequest, token: dict = Depends(check_mfa_setup_
         raise HTTPException(status_code=500, detail="Could not enable MFA.")
 
     # Enrollment complete — mint the real, fully verified session now.
+    db.users.set_last_login(tag=user_tag)
     user = db.users.get_user_by_tag(user_tag)
     jwt_token = create_access_token(
         user.model_dump(), key_subset=["tag"],

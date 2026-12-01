@@ -28,6 +28,10 @@ class General(BaseSettings):
 
     ticket_attachment_max_size_mb : int = 10
 
+    """How often (in days) a user must prove access to their registered email
+    address again with an emailed code at login. 0 disables the check."""
+    email_reverification_interval_days : int = 0
+
     """Expose the OpenAPI schema and ReDoc endpoint at /api/doc. Only enable
     in development; production deployments should keep this disabled."""
     docs_enabled : bool = False

@@ -279,6 +279,103 @@ class Neo4JUser(UserABC):
         invalidate_cached_user(tag)
         return True
     
+    def unblock_user_by_tag(self, tag : str) -> bool:
+        """Unblocks a user. The user is able to login again.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the user to unblock.
+
+        Returns
+        -------
+        bool
+            True if the user was unblocked.
+        """
+        cypher_query = (
+            "MATCH (u:User {tag : $tag}) "
+            "SET u.allow_login = True "
+        )
+        try:
+            _ = self._driver.execute_query(cypher_query , 
+                                        database_="neo4j", 
+                                        routing_="w", 
+                                        tag = tag)
+        except Exception as e:
+            print("Query finding resulted in an error " + str(e))
+            return False
+        invalidate_cached_user(tag)
+        return True
+
+    def set_last_login(self, tag : str) -> bool:
+        """Stores the time of a successful login for the user.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the user that logged in.
+
+        Returns
+        -------
+        bool
+            True if the timestamp was stored.
+        """
+        query = (
+            "MATCH (u:User {tag : $tag}) "
+            "SET u.last_login = timestamp() "
+            "RETURN count(u) AS n "
+        )
+        try:
+            r = self._driver.execute_query(query, database_="neo4j", routing_="w",
+                                        tag = tag, result_transformer_ = Result.value)
+        except Exception as e:
+            print("Query set_last_login resulted in an error " + str(e))
+            return False
+        invalidate_cached_user(tag)
+        return len(r) > 0 and r[0] > 0
+
+    def set_email_verified_at(self, tag : str, verified_at : float | None = None) -> bool:
+        """Stores when the user last proved access to their email address.
+        Passing None resets the timestamp (sets it to null) so the next login
+        requires a new email verification.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the user.
+        verified_at : float, optional
+            Epoch milliseconds of the verification. If None, the timestamp
+            is removed so the next login requires a fresh verification.
+
+        Returns
+        -------
+        bool
+            True if the timestamp was stored.
+        """
+        if verified_at is None:
+            query = (
+                "MATCH (u:User {tag : $tag}) "
+                "SET u.email_verified_at = null "
+                "RETURN count(u) AS n "
+            )
+            params = {"tag" : tag}
+        else:
+            query = (
+                "MATCH (u:User {tag : $tag}) "
+                "SET u.email_verified_at = $verified_at "
+                "RETURN count(u) AS n "
+            )
+            params = {"tag" : tag, "verified_at" : float(verified_at)}
+        try:
+            r = self._driver.execute_query(query, database_="neo4j", routing_="w",
+                                        **params,
+                                        result_transformer_ = Result.value)
+        except Exception as e:
+            print("Query set_email_verified_at resulted in an error " + str(e))
+            return False
+        invalidate_cached_user(tag)
+        return len(r) > 0 and r[0] > 0
+
     def ensure_role_at_least(self, tag : str, role : int) -> bool:
         """Raises the user's role to the given role if the current role is lower.
         Existing higher roles (e.g. curator, admin) are never lowered.
