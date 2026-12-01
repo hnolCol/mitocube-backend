@@ -9,7 +9,7 @@ from config.models.attributes import AttributeTree
 from config.models.conditions_applications import ConditionApplicationAttributeModel, ConditionApplicationStateAttributeModel, ConditionApplicationStateModel, ConditionApplicationTreeModel
 from services.random_generators import get_random_string
 from config.exceptions.HTTPExceptions import tag_not_found
-from services.users import get_user_from_token
+from services.users import get_user_from_token, is_creator_of_submission_or_curator
 from services.submission import check_submission_access
 from services.attribute_hierarchy import validate_attribute_trees
 from typing import List, Dict, OrderedDict
@@ -201,7 +201,7 @@ def get_ca_tree_for_submission(submission_tag: str, user: UserModel = Depends(ge
 def update_submission_condition_applications(
     submission_tag: str,
     selected_traits: List[AttributeTree],
-    user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
+    user: UserModel = Depends(is_creator_of_submission_or_curator), db : DatabaseABC = Depends(get_db)) -> bool:
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
     try:
         selected_traits = validate_attribute_trees(

@@ -15,6 +15,9 @@ class CollaborationRequestModel(BaseModel):
     requested_for_group_tag : Optional[str] = None
     message : Optional[str] = None
     status : str = "pending"
+    submission_group_tag : Optional[str] = Field(None, description="Tag of the research group of the submission owner (the group the requested submission belongs to).")
+    submission_group_text : Optional[str] = Field(None, description="Name of the research group of the submission owner.")
+    submission_title : Optional[str] = Field(None, description="Title of the requested submission (public via the explore endpoint).")
 
 
 class CollaborationRequestInput(BaseModel):

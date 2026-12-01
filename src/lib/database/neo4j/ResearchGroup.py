@@ -340,7 +340,8 @@ class Neo4JResearchGroup(ResearchGroupABC):
     def set_explore_disabled(self, tag : str, disabled : bool) -> bool:
         """Sets whether the head (PI) of the research group disabled the explore
         visibility of the groups submissions. Requires the head (PI) of the group or a curator (router enforced).
-        When disabling, all collaboration access (COLLABORATES) of the groups submissions is revoked and
+        When disabling, all explore viewer access (VIEWER edges) of the groups submissions is revoked and
+        manually added collaborators (COLLABORATES) keep their access;
         pending collaboration requests for them are deleted, mirroring disagreeing to consortium terms
         revoking the consortium shares."""
         if not self.exists(tag): raise ValueError(f"Research group with tag {tag} does not exist.")
@@ -353,12 +354,12 @@ class Neo4JResearchGroup(ResearchGroupABC):
         if disabled and len(r) > 0:
             revoke_query = (
                 "MATCH (rg:ResearchGroup {tag : $tag})<-[:MEMBER_OF]-(:User)-[:CREATED]->(s:Submission) "
-                "OPTIONAL MATCH (u:User)-[collab:COLLABORATES]->(s) "
-                "DELETE collab "
+                "OPTIONAL MATCH (u:User)-[viewer:VIEWER]->(s) "
+                "DELETE viewer "
                 "WITH DISTINCT s "
                 "OPTIONAL MATCH (cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s) "
                 "WHERE cr.status = 'pending' "
-                "DELETE cr "
+                "DETACH DELETE cr "
                 "RETURN true "
             )
             self._driver.execute_query(revoke_query, routing_ = "w", tag = tag)

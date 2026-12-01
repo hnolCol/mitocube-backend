@@ -40,8 +40,17 @@ def get_instrument_permissions(user : UserModel = Depends(get_user_from_token), 
 
 @router.get("/overview")
 def get_instruments_overview(user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[dict]:
-    "Per-instrument current state and sample count, via the runlist path."
-    return db.instruments.get_overview()
+    "Per-instrument current state and sample count, via the runlist path. Titles of submissions outside the user's scope are masked (null)."
+    overview = db.instruments.get_overview()
+    scope_tags = db.submission_filter.get_user_submission_scope_tags(user_tag=user.tag)
+    if scope_tags is not None:
+        scope = set(scope_tags)
+        for instrument in overview:
+            for key in ("submissions_measuring", "submissions_queued", "submissions_past"):
+                for submission in instrument.get(key) or []:
+                    if submission.get("submission_tag") not in scope:
+                        submission["submission_title"] = None
+    return overview
 
 @router.get("/states/all")
 def get_all_instrument_states(user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[InstrumentStateModel]:
@@ -212,7 +221,14 @@ def get_instrument_past_submissions(
     user: UserModel = Depends(get_user_from_token),
     db : DatabaseABC = Depends(get_db),
 ) -> dict:
-    return db.instruments.get_past_submissions_paginated(instrument_tag=instrument_tag, offset=offset, limit=limit)
+    result = db.instruments.get_past_submissions_paginated(instrument_tag=instrument_tag, offset=offset, limit=limit)
+    scope_tags = db.submission_filter.get_user_submission_scope_tags(user_tag=user.tag)
+    if scope_tags is not None:
+        scope = set(scope_tags)
+        for submission in result.get("items") or []:
+            if submission.get("submission_tag") not in scope:
+                submission["submission_title"] = None
+    return result
 
 
 @router.get("/{instrument_tag}/quantification/unique-count")

@@ -5,6 +5,7 @@ from collections import OrderedDict
 from config.exceptions.HTTPExceptions import tag_not_found, submission_tag_not_found, submission_access_forbidden
 
 from config.enums.states import SubmissionStatesEnums
+from config.enums.users.roles import UserRolesEnum
 from config.models.attributes import AttributeModel, AttributeValueModel
 from config.models.annotations.feature import FeatureModel
 from config.models.submissions.submissions import NewSubmissionModel
@@ -65,6 +66,53 @@ def check_submission_access(submission_tag : str, user : UserModel, db = None, r
         return False
 
     return True
+
+def check_submission_write_access(submission_tag : str, user : UserModel, db = None, raise_exception : bool = True) -> bool:
+    """
+    Checks that the user may modify the submission: the creator, a curator/admin,
+    or a group curator whose scope contains the submission. Collaborators and
+    viewers (explore access requests) have read-only access and fail this check.
+
+    Parameters
+    ----------
+    submission_tag : str
+        The tag of the submission to check.
+    user : UserModel
+        The user to check the write access for.
+    db : DatabaseABC, optional
+        The database to use. If not provided, the global database is used.
+    raise_exception : bool, optional
+        Whether to raise an exception if write access is denied. Defaults to True.
+
+    Returns
+    -------
+    bool
+        True if the submission exists and the user may modify it.
+
+    Raises
+    ------
+    HTTPException
+        submission_tag_not_found (404) if the submission does not exist.
+    HTTPException
+        submission_access_forbidden (403) if the user may not modify the submission.
+    """
+    if db is None:
+        from lib.database.Database import Database
+        db = Database.DB()
+
+    if not db.submissions.exists(tag = submission_tag):
+        if raise_exception:
+            raise submission_tag_not_found
+        return False
+
+    creator_tag = db.submissions.get_creator(tag = submission_tag)
+    if user.tag == creator_tag or user.role >= UserRolesEnum.CURATOR:
+        return True
+    if user.role == UserRolesEnum.GROUP_CURATOR and db.submission_filter.has_user_access(user_tag = user.tag, submission_tag = submission_tag):
+        return True
+    if raise_exception:
+        raise submission_access_forbidden
+    return False
 
 
 def check_submission_tags_access(submission_tags : str | List[str] | None, user : UserModel, db = None) -> bool:

@@ -445,9 +445,15 @@ def get_collaborators(submission_tag : str, user : UserModel = Depends(get_user_
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
     return db.submissions.get_collaborator_tags(tag = submission_tag)
 
-@router.delete("/submissions/{submission_tag}/collaborators/{user_tag}", summary="Removes the collaboration access of the given user for the submission. Requires the creator of the submission, the head (PI) of the creators research group or a curator.")
+@router.get("/submissions/{submission_tag}/viewers", summary="Returns the user tags of the read-only viewers of the submission (granted via explore access requests).")
+def get_viewers(submission_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]:
+    """Returns the user tags of the read-only viewers of the submission."""
+    check_submission_access(submission_tag = submission_tag, user = user, db = db)
+    return db.submissions.get_viewer_tags(tag = submission_tag)
+
+@router.delete("/submissions/{submission_tag}/collaborators/{user_tag}", summary="Removes the access (collaborator or viewer) of the given user for the submission. Requires the creator of the submission, the head (PI) of the creators research group or a curator.")
 def remove_collaborator(submission_tag : str, user_tag : str, user : UserModel = Depends(is_collaboration_manager_of_submission), db : DatabaseABC = Depends(get_db)) -> bool:
-    """Removes the collaboration access (COLLABORATES) of the given user for the submission."""
+    """Removes the access (COLLABORATES or VIEWER edge) of the given user for the submission."""
     if not db.users.exists(tag = user_tag):
         raise user_not_found
     ok = db.submissions.remove_collaborator(tag = submission_tag, user_tag = user_tag)
@@ -774,8 +780,11 @@ def update_submission_state(background_task : BackgroundTasks,
 
     if ok:
         submission_title = db.submissions.get_title(tag = submission_tag) # to check if the submission exists and to get the title
-        submission_user_tags = db.submissions.get_users(tag = submission_tag)
-        submission_users = [user for user in db.users.get_users_by_tags(tags = submission_user_tags) if user is not None]
+        # notify the creator and the manually added collaborators only; read-only viewers
+        # (granted via explore access requests) are not informed about state changes
+        creator_tag = db.submissions.get_creator(tag = submission_tag)
+        notified_user_tags = ([creator_tag] if creator_tag is not None else []) + db.submissions.get_collaborator_tags(tag = submission_tag)
+        submission_users = [user for user in db.users.get_users_by_tags(tags = notified_user_tags) if user is not None]
         
         
         if len(submission_users) == 0:

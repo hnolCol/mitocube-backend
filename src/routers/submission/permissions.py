@@ -1,5 +1,3 @@
-
-
 from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, Query
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
@@ -29,7 +27,7 @@ def get_submission_permissions(submission_tag: str, user: UserModel = Depends(ge
     user_tag = db.submissions.get_creator(tag = submission_tag) # Ensure the submission exists
     is_creator = (user.tag == user_tag)
     is_at_least_curator = (user.role >= UserRolesEnum.CURATOR)  # Curator has access to all submissions
-    is_group_scoped_curator = (user.role == UserRolesEnum.GROUP_CURATOR)  # Group curator: restricted to their groups' submissions
+    is_group_scoped_curator = (user.role == UserRolesEnum.GROUP_CURATOR and has_access)  # Group curator: restricted to their groups' submissions (collaborators/viewers stay read-only)
     return PermissionResponseModel(user_tag = user.tag, 
                                    view = has_access,
                                    role = user.role,
@@ -40,4 +38,3 @@ def get_submission_permissions(submission_tag: str, user: UserModel = Depends(ge
                                    state_change= is_at_least_curator or is_group_scoped_curator,
                                    download= user.role >= UserRolesEnum.STANDARD and has_access,
                                    comment = user.role >= UserRolesEnum.STANDARD and has_access) 
-    

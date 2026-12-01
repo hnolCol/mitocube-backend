@@ -132,6 +132,28 @@ class UserABC(ABC):
             List of users tags. The maximum length
             is limit (default 40) but can be smaller if less user match.
         """
+
+    @abstractmethod
+    def find_by_submission_scope(self, scope_tags : List[str], search_string : str = None, roles : List[int] = None, limit : int = 40) -> List[str]:
+        """Finds users that created or collaborate on at least one submission whose tag is
+        in scope_tags. Filtered like find().
+
+        Parameters
+        ----------
+        scope_tags : List[str]
+            The submission tags the requesting user has access to.
+        search_string : str
+            The query string used to filter the data. If None, all matching users are returned respecting the limit.
+        roles : List[int]
+            Optional user roles to filter for.
+        limit : int, optional
+            The maximum of users that should be returned, by default 40
+
+        Returns
+        -------
+        List[str]
+            List of user tags.
+        """
     
     @abstractmethod
     def get_user_by_email(self, email : str) -> None|UserModel:
