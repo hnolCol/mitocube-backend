@@ -616,12 +616,13 @@ class Neo4JSubmissions(SubmissionsABC):
             "WHERE r.created_at IS NOT NULL "
             "WITH submission, [rel IN collect({state_tag: state.tag, since: r.created_at}) "
             "WHERE rel.state_tag IS NOT NULL] AS history "
+            "OPTIONAL MATCH (creator:User)-[:CREATED]->(submission) "
             "OPTIONAL MATCH (submission)-[:HAS_SAMPLE]->(sample:Sample) "
             "WHERE coalesce(sample.excluded, false) = false AND coalesce(sample.lost, false) = false "
-            "WITH submission, history, count(DISTINCT sample) AS sample_count "
+            "WITH submission, history, creator, count(DISTINCT sample) AS sample_count "
             "ORDER BY submission.created_at DESC, submission.tag ASC "
             "RETURN {submission_tag: submission.tag, created_at: submission.created_at, "
-            "sample_count: sample_count, history: history} AS heartbeat "
+            "user_tag: creator.tag, sample_count: sample_count, history: history} AS heartbeat "
         )
         r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value)
         for entry in r:

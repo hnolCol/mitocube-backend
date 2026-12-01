@@ -34,6 +34,7 @@ class HeartbeatEventModel(BaseModel):
 class HeartbeatSubmissionModel(BaseModel):
     submission_tag : str
     created_at : float
+    user_tag : str = None
     sample_count : int
     history : List[HeartbeatEventModel]
 

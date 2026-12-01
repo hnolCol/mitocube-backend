@@ -437,6 +437,7 @@ def get_submission_heartbeat(
             submissions=[HeartbeatSubmissionModel(
                 submission_tag=submission["submission_tag"],
                 created_at=submission["created_at"],
+                user_tag=submission.get("user_tag"),
                 sample_count=submission["sample_count"],
                 history=[HeartbeatEventModel(state_tag=event["state_tag"], since=event["since"]) for event in submission["history"]]) for submission in submissions],
             cumulative=cumulative)
