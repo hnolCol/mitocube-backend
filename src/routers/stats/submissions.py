@@ -8,12 +8,12 @@ import pandas as pd
 from config.models.user import UserModel
 # from config.models.attributes import AttributeValueModel
 # from config.enums.states import SubmissionStatesEnums
-from services.users import get_user_from_token
+from services.users import get_user_from_token, is_user_at_least_curator
 from services.submission import check_submission_access
 from config.enums.states import SubmissionStatesEnums 
-from config.models.plots.stats import DistResponseModel, GroupedCountResponseModel, YearQuantileResponseModel
+from config.models.plots.stats import DistResponseModel, GroupedCountResponseModel, YearQuantileResponseModel, HeartbeatResponseModel, HeartbeatSubmissionModel, HeartbeatEventModel, HeartbeatCumulativeModel
 from lib.cache.cache import db_cache_runtime
-from datetime import timedelta
+from datetime import timedelta, datetime, timezone
 import pandas as pd
 
 
@@ -386,4 +386,61 @@ def get_protein_group_counts_by_year(
             include_sample_ca=include_sample_ca,
             genotype_tags=parse_semicolon_list(genotype_tags),
         ).to_dict(orient="records")],
+    )
+
+@router.get("/heartbeat")
+def get_submission_heartbeat(
+    days: int = 180,
+    user: UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)
+) -> HeartbeatResponseModel:
+    """
+    Returns the data for the submission heartbeat view: the full state-change history
+    of every submission (to draw the per-submission state trajectories), the total
+    number of submissions in the database and the cumulative number of submissions
+    per day in each state up to DONE (states DONE, ACTIVE and PUBLISHED are all
+    counted as done) over the last `days` days ending today.
+    This endpoint is restricted to curators.
+    """
+    days = min(max(days, 1), 3650)
+    def compute():
+        submissions = db.submissions.get_heartbeat()
+        done_states = {int(SubmissionStatesEnums.DONE), int(SubmissionStatesEnums.ACTIVE), int(SubmissionStatesEnums.PUBLISHED)}
+        heartbeat_states = [int(state) for state in [
+            SubmissionStatesEnums.SUBMITTED, SubmissionStatesEnums.PROCESSED,
+            SubmissionStatesEnums.MEASURING, SubmissionStatesEnums.ANALYSIS, SubmissionStatesEnums.DONE]]
+        generated_at = datetime.now(timezone.utc).timestamp() * 1000
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        cumulative = []
+        for day_offset in range(days, -1, -1):
+            day = today - timedelta(days=day_offset)
+            day_end_ms = (day.timestamp() + 86400 - 1) * 1000
+            counts = {str(state): 0 for state in heartbeat_states}
+            for submission in submissions:
+                state_at_day = None
+                for event in submission["history"]:
+                    if event["since"] <= day_end_ms:
+                        state_at_day = event["state_tag"]
+                    else:
+                        break
+                if state_at_day is None:
+                    continue
+                if state_at_day in done_states:
+                    state_at_day = int(SubmissionStatesEnums.DONE)
+                if str(state_at_day) in counts:
+                    counts[str(state_at_day)] += 1
+            cumulative.append(HeartbeatCumulativeModel(
+                date=day.strftime("%Y-%m-%d"),
+                counts=counts))
+        return HeartbeatResponseModel(
+            total_submissions=len(submissions),
+            generated_at=generated_at,
+            submissions=[HeartbeatSubmissionModel(
+                submission_tag=submission["submission_tag"],
+                created_at=submission["created_at"],
+                sample_count=submission["sample_count"],
+                history=[HeartbeatEventModel(state_tag=event["state_tag"], since=event["since"]) for event in submission["history"]]) for submission in submissions],
+            cumulative=cumulative)
+    return get_submission_stats_cached(
+        key_data={"endpoint": "heartbeat", "days": days},
+        compute_fn=compute,
     )
