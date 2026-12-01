@@ -62,9 +62,16 @@ def login_for_access_token(background_task : BackgroundTasks,
     if mfa_runtime.is_locked_out(user.tag):
         raise mfa_locked_out
 
+    # Periodically prove that the user still has access to their registered
+    # email address: MFA-enabled users skip the emailed code by default, so
+    # after the configured interval they are sent a fresh code at login.
+    reverify_email_due = False
+    if user.mfa_enabled and GENERAL_SETTINGS.email_reverification_interval_days > 0:
+        if user.email_verified_at is None or (get_time_stamp() - user.email_verified_at) > GENERAL_SETTINGS.email_reverification_interval_days * 86400000:
+            reverify_email_due = True
 
 
-    if not user.mfa_enabled:
+    if not user.mfa_enabled or reverify_email_due:
         #send code to setup the mfa for the user. This is a one time code that is valid for 15 min.
         mfa_runtime.store_challenge(user.tag, verification_code, ttl=token_settings.expires_after_minutes)
         send_email_in_background(
@@ -86,6 +93,7 @@ def login_for_access_token(background_task : BackgroundTasks,
                         key_subset=["tag"],
                         add_dict={
                             "purpose" : "mfa_pending",
+                            "reverify_email" : reverify_email_due,
                             # "verification_code" : verification_code,
                             },
                         expires_delta=token_settings.expires_after_minutes)
@@ -128,14 +136,16 @@ def verify_token_by_code(verification: TokenVerificationCode,
     if db_user is None:
         raise user_blocked
 
-    if db_user.mfa_enabled:
+    reverify_email = decoded_token.get("reverify_email", False)
+    if db_user.mfa_enabled and not reverify_email:
         # Returning user — TOTP code, straight to a full session.
         # Decrypt the MFA secret
         db_user.mfa_secret = fernet.decrypt(db_user.mfa_secret.encode()).decode()
         totp = pyotp.TOTP(db_user.mfa_secret)
         code_valid = totp.verify(verification.verification_code, valid_window=1)
     else:
-        # First login — emailed code, proves email ownership only.
+        # First login (or periodic email re-verification) — emailed code,
+        # proves email ownership only.
         stored_code = mfa_runtime.get_challenge_code(user_tag)
         code_valid = stored_code is not None and secrets.compare_digest(verification.verification_code, stored_code)
 
@@ -151,8 +161,15 @@ def verify_token_by_code(verification: TokenVerificationCode,
     if not allowed:
         raise user_blocked
 
+    if reverify_email:
+        # The emailed code proved that the user still has access to the
+        # registered email address.
+        db.users.set_email_verified_at(tag=user_tag, verified_at=get_time_stamp())
+        mfa_runtime.clear_challenge(user_tag)
+
     if db_user.mfa_enabled:
         #deafults to a 48h token. This is the token that is used for all further requests.
+        db.users.set_last_login(tag=user_tag)
         jwt_token = create_access_token(
             user.model_dump(), key_subset=["tag"],
             add_dict={"verified": True, "verified_at": get_time_stamp()},
@@ -164,6 +181,8 @@ def verify_token_by_code(verification: TokenVerificationCode,
     else:
         # Email proven — now hand over a token that can ONLY set up MFA.
         mfa_runtime.clear_challenge(user_tag)
+        db.users.set_email_verified_at(tag=user_tag, verified_at=get_time_stamp())
+        db.users.set_last_login(tag=user_tag)
         jwt_token = create_access_token(
             user.model_dump(), key_subset=["tag"],
             add_dict={"purpose": "mfa_setup"},

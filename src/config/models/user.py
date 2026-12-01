@@ -49,6 +49,8 @@ class UserModel(BasicUserWithEmail):
     is_lead_admin : bool = False
     mfa_secret: str | None = None
     mfa_enabled: bool = False
+    last_login : Optional[float] = None
+    email_verified_at : Optional[float] = None
     #salt : str = None
 
 
@@ -112,6 +114,9 @@ class AdminUserView(BasicUser):
     email : EmailStr 
     allow_login : bool
     role : UserRolesEnum
+    mfa_enabled : bool = False
+    last_login : Optional[float] = None
+    email_verified_at : Optional[float] = None
 
 class UsersAdminResponse(BaseModel):
     """API Admin Response"""
