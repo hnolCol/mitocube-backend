@@ -76,3 +76,50 @@ def get_submission_sample_processing_states(submission_tag: str, user: UserModel
 def get_submission_processing_state_counts(submission_tag: str, user: UserModel = Depends(get_user_from_token), db: DatabaseABC = Depends(get_db)) -> Dict[int, int]:
     check_submission_access(submission_tag=submission_tag, user=user, db=db)
     return db.sample_processing_states.get_state_counts(submission_tag=submission_tag)
+
+
+@router.get("/submissions/{submission_tag}/processing_state_transitions", summary="Returns the processing state transitions of all samples of a submission.")
+def get_submission_processing_state_transitions(submission_tag: str, user: UserModel = Depends(get_user_from_token), db: DatabaseABC = Depends(get_db)) -> List[Dict]:
+    """Returns the processing state transitions of all samples of a submission, e.g. to
+    analyze in which state the samples arrived at the facility and how long they remained
+    in each state. For every sample the consecutive state pairs are returned; the first
+    transition of a sample (arrival at the facility) has from_state_tag = None and the
+    last transition has to_state_tag = None while the sample is in the state."""
+    check_submission_access(submission_tag=submission_tag, user=user, db=db)
+    return db.sample_processing_states.get_state_transitions(submission_tag=submission_tag)
+
+
+@router.get("/processing_state_heartbeat", summary="Returns the sample processing state heartbeat data. Requires curator rights.")
+def get_sample_processing_state_heartbeat(days: int = 180, user: UserModel = Depends(is_user_at_least_curator), db: DatabaseABC = Depends(get_db)) -> Dict:
+    """Returns the data for the sample processing state heartbeat view, mirroring the
+    submission heartbeat: the full processing state history of every sample (to draw
+    the per-sample state trajectories), the total number of samples and the cumulative
+    number of samples per day in each processing state over the last `days` days
+    ending today. This endpoint is restricted to curators."""
+    from datetime import datetime, timedelta, timezone
+    days = min(max(days, 1), 3650)
+    samples = db.sample_processing_states.get_heartbeat()
+    heartbeat_states = [int(state) for state in SampleProcessingStatesEnums]
+    generated_at = datetime.now(timezone.utc).timestamp() * 1000
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    cumulative = []
+    for day_offset in range(days, -1, -1):
+        day = today - timedelta(days=day_offset)
+        day_end_ms = (day.timestamp() + 86400 - 1) * 1000
+        counts = {str(state): 0 for state in heartbeat_states}
+        for sample in samples:
+            state_at_day = None
+            for event in sample["history"]:
+                if event["since"] <= day_end_ms:
+                    state_at_day = event["state_tag"]
+                else:
+                    break
+            if state_at_day is None:
+                continue
+            if str(state_at_day) in counts:
+                counts[str(state_at_day)] += 1
+        cumulative.append({"date": day.strftime("%Y-%m-%d"), "counts": counts})
+    return {"total_samples": len(samples),
+            "generated_at": generated_at,
+            "samples": samples,
+            "cumulative": cumulative}

@@ -85,3 +85,53 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
         )
         r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag, result_transformer_=Result.data)
         return {entry["state_tag"]: entry["count"] for entry in r}
+
+    def get_state_transitions(self, submission_tag: str) -> List[Dict]:
+        """Returns the processing state transitions of all samples of a submission.
+        For every sample the consecutive state pairs are returned:
+        {sample_tag, from_state_tag, to_state_tag (None while the state is current),
+        started_at, ended_at (None while the state is current), duration_days}.
+        The first transition of a sample (arrival at the facility) has from_state_tag = None."""
+        query = (
+            "MATCH (submission:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample) "
+            "OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+            "WHERE r.created_at IS NOT NULL "
+            "WITH sample, [rel IN collect({state_tag : state.tag, at : r.created_at}) WHERE rel.state_tag IS NOT NULL] AS states "
+            "UNWIND range(0, size(states) - 1) AS i "
+            "WITH sample, states, states[i] AS current, "
+            "     CASE WHEN i < size(states) - 1 THEN states[i + 1] ELSE null END AS next "
+            "RETURN sample.tag AS sample_tag, "
+            "current.state_tag AS from_state_tag, next.state_tag AS to_state_tag, "
+            "current.at AS started_at, next.at AS ended_at "
+            "ORDER BY sample.tag ASC, started_at ASC "
+        )
+        r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag, result_transformer_=Result.data)
+        transitions = []
+        for entry in r:
+            duration_days = None
+            if entry.get("ended_at") is not None and entry.get("started_at") is not None:
+                duration_days = round((entry["ended_at"] - entry["started_at"]) / 86400000, 2)
+            transitions.append({**entry, "duration_days": duration_days})
+        return transitions
+
+    def get_heartbeat(self) -> List[Dict]:
+        """Returns for every sample with a processing state its full processing state
+        history together with its submission tag, e.g.
+        {"sample_tag": str, "submission_tag": str, "created_at": float, "history": [{"state_tag": int, "since": float}]}.
+        The history is ordered ascending by the state-change timestamp, the samples are
+        ordered newest first. Excluded and lost samples are ignored."""
+        query = (
+            "MATCH (submission:Submission)-[:HAS_SAMPLE]->(sample:Sample) "
+            "WHERE coalesce(sample.excluded, false) = false AND coalesce(sample.lost, false) = false "
+            "MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+            "WHERE r.created_at IS NOT NULL "
+            "WITH sample, submission, [rel IN collect({state_tag : state.tag, since : r.created_at}) WHERE rel.state_tag IS NOT NULL] AS history "
+            "WITH sample, submission, history ORDER BY sample.tag ASC "
+            "RETURN {sample_tag : sample.tag, submission_tag : submission.tag, "
+            "created_at : head([e IN history | e.since]), history : history} AS heartbeat "
+        )
+        r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value)
+        for entry in r:
+            entry["history"] = sorted(entry["history"], key=lambda rel: rel["since"])
+            entry["created_at"] = entry["history"][0]["since"] if len(entry["history"]) > 0 else None
+        return sorted(r, key=lambda entry: (-(entry["created_at"] or 0), entry["sample_tag"]))

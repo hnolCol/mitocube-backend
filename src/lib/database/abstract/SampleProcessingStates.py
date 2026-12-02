@@ -37,3 +37,19 @@ class SampleProcessingStatesABC(ABC):
     @abstractmethod
     def get_state_counts(self, submission_tag: str) -> Dict[int, int]:
         """Returns the number of samples of a submission per current processing state."""
+
+    @abstractmethod
+    def get_state_transitions(self, submission_tag: str) -> List[Dict]:
+        """Returns the processing state transitions of all samples of a submission.
+        For every sample the consecutive state pairs are returned:
+        {sample_tag, from_state_tag, to_state_tag (None while the state is current),
+        started_at, ended_at (None while the state is current), duration_days}.
+        The first transition of a sample (arrival at the facility) has from_state_tag = None."""
+
+    @abstractmethod
+    def get_heartbeat(self) -> List[Dict]:
+        """Returns for every sample with a processing state its full processing state
+        history together with its submission tag, e.g.
+        {"sample_tag": str, "submission_tag": str, "created_at": float, "history": [{"state_tag": int, "since": float}]}.
+        The history is ordered ascending by the state-change timestamp, the samples are
+        ordered newest first. Excluded and lost samples are ignored."""
