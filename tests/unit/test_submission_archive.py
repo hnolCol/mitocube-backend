@@ -1,5 +1,5 @@
 """
-Unit tests for the per-submission archive zip service.
+Unit tests for the per-submission archive zip service and settings.
 """
 
 import sys
@@ -12,6 +12,7 @@ import pytest
 
 import services.submission_archive as submission_archive
 from services.submission_archive import build_submission_archive_zip, markdown_to_html
+from config.settings.submission_archive import SubmissionArchive
 
 
 REPORT_MARKDOWN = """# sub-1 report
@@ -40,8 +41,14 @@ class FakeSamplesDB:
         return Df()
 
 
+class FakeSubmissionsDB:
+    def get_proteomes(self, tag):
+        return ["proteome_mouse"]
+
+
 class FakeDB:
     samples = FakeSamplesDB()
+    submissions = FakeSubmissionsDB()
 
 
 @pytest.fixture
@@ -65,15 +72,15 @@ def test_archive_contains_root_folder(archive_bytes):
 def test_archive_contains_configured_folders(archive_bytes):
     names = _names(archive_bytes)
     for folder in [
-        "sub-1/01_study/",
-        "sub-1/02_samples/",
-        "sub-1/03_raw/",
-        "sub-1/03_raw/00_ms/",
-        "sub-1/03_raw/01_protein_measure/",
-        "sub-1/04_processed/",
-        "sub-1/05_results/",
-        "sub-1/06_pipeline/",
-        "sub-1/07_analysis_note/",
+        "sub-1/00_study/",
+        "sub-1/01_samples/",
+        "sub-1/01_samples/00_metadata/",
+        "sub-1/01_samples/01_preparation/",
+        "sub-1/02_raw_data/",
+        "sub-1/03_processed/",
+        "sub-1/04_results/",
+        "sub-1/05_pipeline/",
+        "sub-1/06_analysis_note/",
         "sub-1/zzz_archive/",
     ]:
         assert folder in names
@@ -84,8 +91,10 @@ def test_archive_contains_readme_and_report(archive_bytes):
     for name in [
         "sub-1/README.md",
         "sub-1/README.html",
-        "sub-1/submission_report.md",
-        "sub-1/submission_report.html",
+        "sub-1/00_study/submission_report.md",
+        "sub-1/00_study/submission_report.html",
+        "sub-1/03_processed/config.yml",
+        "sub-1/01_samples/00_metadata/sample_list.txt",
     ]:
         assert name in names
 
@@ -99,13 +108,20 @@ def test_readme_contains_submission_tag(archive_bytes):
 
 def test_report_markdown_is_included(archive_bytes):
     with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-        report = archive.read("sub-1/submission_report.md").decode("utf-8")
+        report = archive.read("sub-1/00_study/submission_report.md").decode("utf-8")
     assert report == REPORT_MARKDOWN
+
+
+def test_proteome_config_lists_proteome_tags(archive_bytes):
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        config = archive.read("sub-1/03_processed/config.yml").decode("utf-8")
+    assert "proteome_tags:" in config
+    assert "- proteome_mouse" in config
 
 
 def test_sample_list_matches_samples_page_download(archive_bytes):
     with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-        sample_list = archive.read("sub-1/02_samples/sample_list.txt").decode("utf-8")
+        sample_list = archive.read("sub-1/01_samples/00_metadata/sample_list.txt").decode("utf-8")
     lines = sample_list.split("\n")
     assert lines[0].split("\t") == ["sample_name", "sample_tag", "replicate", "genotype", "att_environment"]
     assert lines[1].split("\t") == ["s1", "sub-1|s1", "1", "WT", "env_a"]
@@ -138,3 +154,35 @@ def test_markdown_to_html_renders_headings_tables_and_inline():
     assert "<strong>bold</strong>" in html
     assert "<code>code</code>" in html
     assert "<!DOCTYPE html>" in html
+
+
+def test_settings_accept_default_folder_structure():
+    settings = SubmissionArchive()
+    assert "00_study" in settings.folder_structure
+
+
+def test_settings_reject_missing_required_folder():
+    with pytest.raises(ValueError, match="00_study"):
+        SubmissionArchive(folder_structure={
+            "01_samples": {"00_metadata": None, "01_preparation": None},
+            "03_processed": None,
+        })
+
+
+def test_settings_reject_missing_required_subfolder():
+    with pytest.raises(ValueError, match="01_samples/00_metadata"):
+        SubmissionArchive(folder_structure={
+            "00_study": None,
+            "01_samples": {"01_preparation": None},
+            "03_processed": None,
+        })
+
+
+def test_settings_accept_custom_structure_with_required_folders():
+    settings = SubmissionArchive(folder_structure={
+        "00_study": {"reports": None},
+        "01_samples": {"00_metadata": {"lists": None}, "01_preparation": None},
+        "03_processed": None,
+        "99_extra": None,
+    })
+    assert settings.required_folders == ["00_study", "01_samples/00_metadata", "03_processed"]
