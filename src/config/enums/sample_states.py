@@ -18,6 +18,7 @@ class SampleProcessingStatesEnums(IntEnum):
     CONCENTRATION_MEASURED = 30
     CONCENTRATION_NORMALIZED = 40
     DIGESTED = 50
+    PTM_ENRICHED = 55
     CLEANED_UP = 60
     ON_EVOTIP = 65
 
@@ -27,5 +28,6 @@ class SampleProcessingStateColors(Enum):
     CONCENTRATION_MEASURED = "#93b98e"
     CONCENTRATION_NORMALIZED = "#6fa287"
     DIGESTED = "#dbae57"
+    PTM_ENRICHED = "#7e57c2"
     CLEANED_UP = "#43a047"
     ON_EVOTIP = "#0288d1"
