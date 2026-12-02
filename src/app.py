@@ -69,6 +69,7 @@ from routers.messages import messages
 from routers.phenotypes import phenotypes
 from routers.states import states
 from routers.samples import samples
+from routers.samples import processing_states as sample_processing_states
 from routers.maintenance import symptoms
 from routers.maintenance import maintenance
 from routers.maintenance import maintenancepermissions
@@ -169,6 +170,7 @@ router_sources = [policy_permissions,
                   spareparts,
                   externalservice,
                   peptides,
+                  sample_processing_states,
                   samples,
                   condition_applications,
                   metatext,
