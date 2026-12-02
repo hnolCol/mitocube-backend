@@ -103,7 +103,7 @@ def migrate_from_folder(submission_dir = "/Users/hnolte/Desktop/data/dynamic/sub
                 if stateName.upper() == "DATA ANALYSIS":
                     stateName = "ANALYSIS"
                 if stateName.upper() == "MEASURING PAUSED":
-                    stateName = "INITIATED"
+                    stateName = "MEASURING_PAUSED"
                 e.append(TimeLineEntryModel(id = n,
                                             created_on=datetime.strptime(timeString,"%Y%m%d").timestamp(),
                                             user_label=user_label,

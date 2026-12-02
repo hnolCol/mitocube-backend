@@ -49,7 +49,7 @@ class OpenAI(BaseSettings):
                             |                     | p_value, eta_squared, cohen_f, max_fc, std_means, missingness,                |                    |
                             |                     | n_groups, exclusively, exclusively_ca_tags                                    |                    |
 
-                            **State values:** CANCELED=-2, INITIATED=-1, SUBMITTED=0, PROCESSED=1, MEASURING=2, ANALYSIS=3, DONE=4, ACTIVE=5, PUBLISHED=6
+                            **State values:** CANCELED=-20, AWAITING_SAMPLES=-10, SUBMITTED=0, PROCESSED=10, MEASURING=20, MEASURING_PAUSED=25, ANALYSIS=30, DONE=40, ACTIVE=50, PUBLISHED=60
                             State.tag is the integer value (not a string). `latestTag` in queries is always an INTEGER.
 
                             **`.s` properties** (Protein, Trait, Attribute, User) are always lowercase — never apply `toLower()` to them. You should always use the `.s` property for searching, and return the original case in results. For example, to search for a protein by gene name, use `WHERE p.s CONTAINS 'search_string'` and return `p.gene_name` in the results. Never return `.s` properties in results.
@@ -378,7 +378,7 @@ class OpenAI(BaseSettings):
     #                     class SubmissionStatesEnums(IntEnum):
       
     #                     CANCELED = -2 
-    #                     INITIATED = -1
+    #                     AWAITING_SAMPLES = -10
     #                     SUBMITTED = 0 
     #                     PROCESSED = 1 
     #                     MEASURING = 2
@@ -950,7 +950,7 @@ class OpenAI(BaseSettings):
     #                         (Submission)-[:HAS_VIEW_COUNTER]->(ViewCounter {count: int})
     #                         (Submission)-[:IN_STATE]->(State {tag: string-int})
     #                         States:
-    #                         -2=CANCELED, -1=INITIATED, 0=SUBMITTED, 1=PROCESSED, 2=MEASURING, 3=ANALYSIS, 4=DONE, 5=ACTIVE
+    #                         -20=CANCELED, -10=AWAITING_SAMPLES, 0=SUBMITTED, 10=PROCESSED, 20=MEASURING, 25=MEASURING_PAUSED, 30=ANALYSIS, 40=DONE, 50=ACTIVE
     #                         To get latest submission state:
     #                         MATCH (submission:Submission)-[r:IN_STATE]->(s:State)
     #                         WHERE submission.tag = $tag
