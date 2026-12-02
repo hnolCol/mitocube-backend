@@ -109,7 +109,7 @@ And these are the colors of the states:
     ANALYSIS = "#dbae57" 
     DONE = "#eb6a47" 
     ACTIVE = "#ac3e30"
-    PUBLISHED = "#43a047"
+    PUBLISHED = "#8e24aa"
     use these colors in the output when you mention the state of a submission!
 - protein_tags may be provided, you can link the data of proteins to https://mitocube.age.mpg.de/proteins/{protein_tag}. 
 - If a tool returns an empty list or "not_found", say so plainly — do not \
