@@ -9,8 +9,9 @@ and is therefore not part of this configuration.
 """
 
 from functools import lru_cache
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 from config.settings.env import get_env_file
@@ -102,6 +103,12 @@ class SubmissionArchive(BaseSettings):
     readme_text : str
         Markdown template placed as README.md at the archive root.
         The placeholder {submission_tag} is replaced with the submission tag.
+    required_folders : list
+        Folder paths (relative to the submission root, subfolders separated
+        by "/") that must exist in folder_structure. The archive service
+        places the generated files (submission report, sample list,
+        proteome config) in these folders, so a missing entry would break
+        the zip.
     """
 
     enabled: bool = True
@@ -121,6 +128,33 @@ class SubmissionArchive(BaseSettings):
     }
 
     readme_text: str = DEFAULT_README_TEXT
+
+    required_folders: List[str] = [
+        "00_study",
+        "01_samples/00_metadata",
+        "03_processed",
+    ]
+
+    @model_validator(mode="after")
+    def validate_required_folders(self) -> "SubmissionArchive":
+        """Ensures every required folder path exists in folder_structure."""
+        missing = [path for path in self.required_folders if not self._folder_exists(path)]
+        if missing:
+            raise ValueError(
+                "Submission archive settings: folder_structure is missing the "
+                f"required folders: {', '.join(missing)}"
+            )
+        return self
+
+    def _folder_exists(self, path: str) -> bool:
+        """Checks whether a '/'-separated folder path exists in folder_structure."""
+        structure: Optional[Dict] = self.folder_structure
+        parts = path.strip("/").split("/")
+        for part in parts:
+            if not isinstance(structure, dict) or part not in structure:
+                return False
+            structure = structure[part]
+        return True
 
     class Config:
         env_file = get_env_file()
