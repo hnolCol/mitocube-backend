@@ -86,14 +86,19 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
         r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag, result_transformer_=Result.data)
         return {entry["state_tag"]: entry["count"] for entry in r}
 
-    def get_state_transitions(self, submission_tag: str) -> List[Dict]:
+    def get_state_transitions(self, submission_tag: str = None) -> List[Dict]:
         """Returns the processing state transitions of all samples of a submission.
         For every sample the consecutive state pairs are returned:
         {sample_tag, from_state_tag, to_state_tag (None while the state is current),
         started_at, ended_at (None while the state is current), duration_days}.
-        The first transition of a sample (arrival at the facility) has from_state_tag = None."""
+        The first transition of a sample (arrival at the facility) has from_state_tag = None.
+        If no submission tag is given, the transitions of all samples are returned."""
+        if submission_tag is not None:
+            match_clause = "MATCH (submission:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample) "
+        else:
+            match_clause = "MATCH (submission:Submission)-[:HAS_SAMPLE]->(sample:Sample) "
         query = (
-            "MATCH (submission:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample) "
+            match_clause +
             "OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
             "WHERE r.created_at IS NOT NULL "
             "WITH sample, [rel IN collect({state_tag : state.tag, at : r.created_at}) WHERE rel.state_tag IS NOT NULL] AS states "

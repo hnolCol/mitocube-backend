@@ -89,6 +89,45 @@ def get_submission_processing_state_transitions(submission_tag: str, user: UserM
     return db.sample_processing_states.get_state_transitions(submission_tag=submission_tag)
 
 
+@router.get("/processing_state_flows", summary="Returns the aggregated processing state flows of all samples. Requires curator rights.")
+def get_sample_processing_state_flows(user: UserModel = Depends(is_user_at_least_curator), db: DatabaseABC = Depends(get_db)) -> Dict:
+    """Returns the aggregated processing state flows of all samples in the database for
+    the facility-wide processing flow diagram (Sankey): for every state transition the
+    number of samples that made the transition and the time they remained in the source
+    state (median, min and max in days). Transitions starting from None are the arrival
+    of the samples at the facility (their first recorded processing state). This
+    endpoint is restricted to curators."""
+    from datetime import datetime, timezone
+    transitions = db.sample_processing_states.get_state_transitions()
+    grouped = {}
+    for entry in transitions:
+        if entry["from_state_tag"] is None or entry["to_state_tag"] is None:
+            continue  # arrival events have no dwell time and the current state has no successor yet
+        key = (entry["from_state_tag"], entry["to_state_tag"])
+        grouped.setdefault(key, []).append(entry["duration_days"] if entry["duration_days"] is not None else 0.0)
+    links = []
+    for (from_state_tag, to_state_tag), durations in sorted(grouped.items()):
+        ordered = sorted(durations)
+        middle = len(ordered) // 2
+        median = ordered[middle] if len(ordered) % 2 == 1 else (ordered[middle - 1] + ordered[middle]) / 2
+        links.append({
+            "from_state_tag": from_state_tag,
+            "to_state_tag": to_state_tag,
+            "samples": len(durations),
+            "median_days": round(median, 1),
+            "min_days": round(min(durations), 1),
+            "max_days": round(max(durations), 1)})
+    arrivals = {}
+    for entry in transitions:
+        if entry["from_state_tag"] is None and entry["to_state_tag"] is not None:
+            arrivals[entry["to_state_tag"]] = arrivals.get(entry["to_state_tag"], 0) + 1
+    arrival_links = [{"from_state_tag": None, "to_state_tag": to_state_tag, "samples": count,
+                      "median_days": None, "min_days": None, "max_days": None}
+                     for to_state_tag, count in sorted(arrivals.items())]
+    return {"generated_at": datetime.now(timezone.utc).timestamp() * 1000,
+            "links": links + arrival_links}
+
+
 @router.get("/processing_state_heartbeat", summary="Returns the sample processing state heartbeat data. Requires curator rights.")
 def get_sample_processing_state_heartbeat(days: int = 180, user: UserModel = Depends(is_user_at_least_curator), db: DatabaseABC = Depends(get_db)) -> Dict:
     """Returns the data for the sample processing state heartbeat view, mirroring the

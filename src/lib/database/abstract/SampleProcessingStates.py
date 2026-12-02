@@ -39,12 +39,13 @@ class SampleProcessingStatesABC(ABC):
         """Returns the number of samples of a submission per current processing state."""
 
     @abstractmethod
-    def get_state_transitions(self, submission_tag: str) -> List[Dict]:
+    def get_state_transitions(self, submission_tag: str = None) -> List[Dict]:
         """Returns the processing state transitions of all samples of a submission.
         For every sample the consecutive state pairs are returned:
         {sample_tag, from_state_tag, to_state_tag (None while the state is current),
         started_at, ended_at (None while the state is current), duration_days}.
-        The first transition of a sample (arrival at the facility) has from_state_tag = None."""
+        The first transition of a sample (arrival at the facility) has from_state_tag = None.
+        If no submission tag is given, the transitions of all samples are returned."""
 
     @abstractmethod
     def get_heartbeat(self) -> List[Dict]:
