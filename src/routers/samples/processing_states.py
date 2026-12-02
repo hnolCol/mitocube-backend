@@ -7,7 +7,7 @@ from typing import Dict, List
 from config.enums.sample_states import SampleProcessingStatesEnums, SampleProcessingStateColors
 from config.models.user import UserModel
 
-from services.users import get_user_from_token
+from services.users import get_user_from_token, is_user_at_least_curator
 from services.submission import check_submission_access
 
 
@@ -47,11 +47,12 @@ def get_sample_processing_state_history(sample_tag: str, user: UserModel = Depen
     return db.sample_processing_states.get_state_history(sample_tag=sample_tag)
 
 
-@router.patch("/processing_state", response_model=List[str], summary="Bulk sets the processing state of a list of samples.")
-def set_sample_processing_state(update: BulkSampleProcessingStateModel, user: UserModel = Depends(get_user_from_token), db: DatabaseABC = Depends(get_db)) -> List[str]:
+@router.patch("/processing_state", response_model=List[str], summary="Bulk sets the processing state of a list of samples. Requires curator rights.")
+def set_sample_processing_state(update: BulkSampleProcessingStateModel, user: UserModel = Depends(is_user_at_least_curator), db: DatabaseABC = Depends(get_db)) -> List[str]:
     """Bulk sets the processing state for a list of samples. Any state can be set at
-    any time (including setting a sample back for a re-digest). Returns the tags of
-    the samples that were updated."""
+    any time (including setting a sample back for a re-digest). Only curators and
+    admins may set sample processing states. Returns the tags of the samples that
+    were updated."""
     updated_sample_tags = db.sample_processing_states.set_state(sample_tags=update.sample_tags,
                                                                 state=update.state,
                                                                 user_tag=user.tag)
