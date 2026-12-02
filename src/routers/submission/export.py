@@ -7,15 +7,17 @@ import traceback
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, PlainTextResponse
 
+from config.settings.submission_archive import get_submission_archive_settings
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 
 from config.models.user import UserModel
 from config.exceptions.HTTPExceptions import tag_not_found
 
-from services.users import get_user_from_token
+from services.users import get_user_from_token, is_user_at_least_curator
 from services.export_submissions import export_submission_to_markdown
 from services.submission import check_submission_access
+from services.submission_archive import build_submission_archive_zip
 
 
 router = APIRouter(dependencies=[Depends(get_user_from_token)],
@@ -198,4 +200,64 @@ def download_submission_md_file(
         content=markdown_content,
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/submissions/{submission_tag}/archive",
+            summary="Download the submission folder structure as zip archive.",
+            response_class=Response)
+def download_submission_archive(
+    submission_tag: str,
+    user: UserModel = Depends(is_user_at_least_curator),
+    db: DatabaseABC = Depends(get_db),
+) -> Response:
+    """
+    Download the per-submission archive zip for organising files on the server.
+
+    The archive contains a root folder named after the submission tag with
+    the configured subfolder structure, a README describing the folders and
+    the submission state report at the moment of the download. README and
+    report are provided as markdown and self-contained HTML files.
+
+    Only curators and admins can download the archive.
+
+    Parameters
+    ----------
+    submission_tag : str
+        The tag of the submission
+    user : UserModel, optional
+        The user making the request, by default Depends(is_user_at_least_curator)
+    db : DatabaseABC, optional
+        The database, by default Depends(get_db)
+
+    Returns
+    -------
+    Response
+        A downloadable zip file named after the submission tag
+
+    Raises
+    ------
+    tag_not_found
+        If the submission does not exist
+    HTTPException
+        403 if the user is not a curator, 500 if the archive cannot be built
+    """
+    _check_access(submission_tag, user, db)
+
+    if not get_submission_archive_settings().enabled:
+        raise HTTPException(status_code=404, detail="Submission archive download is disabled")
+
+    try:
+        zip_content = build_submission_archive_zip(submission_tag=submission_tag, db=db)
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to build the submission archive: {str(e)}"
+        )
+
+    return Response(
+        content=zip_content,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{submission_tag}.zip"'},
     )
