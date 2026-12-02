@@ -110,7 +110,9 @@ class SamplesABC(ABC):
     @abstractmethod
     def insert(self, submission_tag : str, sample_name : str, sample_index : int, replicate: int = None, return_tag_if_exists : bool = False, connect_if_exists : bool = False) -> str:
         """Inserts a sample into the database.
-        The tag will be generated automatically as a random UUID.
+        The sample name must follow the pattern YYYYMMDD_<submission_tag>_<...>.
+        The sample name itself is used as the sample tag; if the pattern does not match,
+        a ValueError is raised.
         Parameters
         ----------
         submission_tag : str

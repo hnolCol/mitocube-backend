@@ -12,6 +12,7 @@ from config.models.submissions.quantifications import ProteinGroupQuantification
 from config.models.submissions.runs import AnalyticRunModel, RunListModel
 
 from services.json import read_json
+from lib.database.neo4j.Samples import get_sample_tag
 import numpy as np
 from config.settings.metatexts import MetaTexts 
 import pandas as pd
@@ -647,7 +648,7 @@ class MigrateData:
             path_to_quant_exists = os.path.exists(path_to_quant)
             if path_to_quant_exists:
                 df = pd.read_csv(path_to_quant, sep="\t").set_index("Key")
-                df.columns = [f"{submission_tag}|{col}" for col in df.columns]
+                df.columns = [get_sample_tag(col, submission_tag) for col in df.columns]
             #user_tag = jsonFile["user_label"] if DB.users.exists(tag=jsonFile["user_label"]) else fall_back_user
             user_tag = jsonFile.get("user_tag") or jsonFile.get("user_label")
             if not user_tag or not DB.users.exists(tag=user_tag):

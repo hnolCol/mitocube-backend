@@ -18,6 +18,21 @@ import re
 from config.models.calculations.quantile import QuantileModel
 from services.encryption import create_hierarchical_hash
 from services.statistics.quantile import remove_outliers_iqr
+
+def get_sample_tag(sample_name : str, submission_tag : str) -> str:
+    """Returns the sample tag for a given sample name and submission tag.
+    The sample name must follow the pattern YYYYMMDD_<submission_tag>_<...>.
+    If it does, the sample name itself is the unique sample tag (the submission
+    tag is already contained in the name). Otherwise, an error is raised.
+    """
+    pattern = rf"^\d{{8}}_{re.escape(submission_tag)}_.+"
+    if not re.match(pattern, sample_name):
+        raise ValueError(
+            f"Sample name '{sample_name}' does not follow the required pattern "
+            f"YYYYMMDD_{submission_tag}_<...>. Sample names must start with the "
+            "creation date and the submission tag."
+        )
+    return sample_name
 class Neo4JSamples(SamplesABC):
     """
     Neo4J implementation of the SamplesABC interface.
@@ -32,11 +47,14 @@ class Neo4JSamples(SamplesABC):
 
     def _get_sample_tag(self, sample_name : str, submission_tag : str) -> str:
         """Generates a sample tag based on the sample name and submission tag.
+        The sample name must follow the pattern YYYYMMDD_<submission_tag>_<...>.
+        If it does, the sample name itself is used as the sample tag. Otherwise,
+        an error is raised to enforce the naming pattern.
         
         Parameters
         ----------
         sample_name : str
-            The name of the sample.
+            The name of the sample. Must start with YYYYMMDD_<submission_tag>_.
         submission_tag : str
             The tag of the submission to which the sample belongs.
         
@@ -44,8 +62,13 @@ class Neo4JSamples(SamplesABC):
         -------
         str
             A unique sample tag.
+        
+        Raises
+        ------
+        ValueError
+            If the sample name does not follow the pattern YYYYMMDD_<submission_tag>_.
         """
-        return f"{submission_tag}|{sample_name}"
+        return get_sample_tag(sample_name, submission_tag)
 
     def count(self, 
               has_protein_quantification : bool = False, 
