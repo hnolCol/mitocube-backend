@@ -107,16 +107,16 @@ class SubmissionArchive(BaseSettings):
     enabled: bool = True
 
     folder_structure: Dict[str, Optional[Dict]] = {
-        "01_study": None,
-        "02_samples": None,
-        "03_raw": {
-            "00_ms": None,
-            "01_protein_measure": None,
+        "00_study": None,
+        "01_samples": {
+            "00_metadata": None,
+            "01_preparation": None
         },
-        "04_processed": None,
-        "05_results": None,
-        "06_pipeline": None,
-        "07_analysis_note": None,
+        "02_raw_data": None,
+        "03_processed": None,
+        "04_results": None,
+        "05_pipeline": None,
+        "06_analysis_note": None,
         "zzz_archive": None,
     }
 

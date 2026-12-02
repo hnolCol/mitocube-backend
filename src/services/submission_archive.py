@@ -210,10 +210,10 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
         archive.writestr(f"{root}README.md", readme_markdown)
         archive.writestr(f"{root}README.html", markdown_to_html(readme_markdown, f"{submission_tag} README"))
 
-        report_name = f"{root}submission_report.md"
+        report_name = f"{root}00_study/submission_report.md"
         archive.writestr(report_name, report_markdown)
-        archive.writestr(f"{root}submission_report.html", markdown_to_html(report_markdown, f"{submission_tag} report"))
+        archive.writestr(f"{root}00_study/submission_report.html", markdown_to_html(report_markdown, f"{submission_tag} report"))
 
-        archive.writestr(f"{root}02_samples/sample_list.txt", sample_list_tsv)
+        archive.writestr(f"{root}01_samples/00_metadata/sample_list.txt", sample_list_tsv)
 
     return buffer.getvalue()
