@@ -89,7 +89,7 @@ Guidelines:
 - Link submissions in the output to their webpage (e.g. https://mitocube.age.mpg.de/submissions/{submission_tag}). 
 - States of submissions (get_submission_state tool) are represented by integers, where:
     CANCELED = -2 
-    PAUSED = -1
+    INITIATED = -1
     SUBMITTED = 0 
     PROCESSED = 1 
     MEASURING = 2
@@ -100,7 +100,7 @@ Guidelines:
 Please note that submissions at state (ACTIVE) do have quantification values, the rest does not. 
 And these are the colors of the states:
     CANCELED = "#1e3f49"
-    PAUSED = "#484848"
+    INITIATED = "#484848"
     SUBMITTED = "#cfcfcf"
     PROCESSED = "#93b98e" 
     MEASURING = "#558ba4"

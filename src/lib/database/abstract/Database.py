@@ -17,6 +17,7 @@ from lib.database.abstract.Features import FeaturesABC
 from lib.database.abstract.Dataset import DatasetABC
 from lib.database.abstract.Genotypes import GenotypeABC
 from lib.database.abstract.Peptides import PeptidesABC
+from lib.database.abstract.Sequences import SequencesABC
 from lib.database.abstract.Precursors import PrecursorsABC
 from lib.database.abstract.PTMSites import PTMSitesABC
 from lib.database.abstract.QC import QCABC
@@ -141,6 +142,7 @@ class DatabaseABC(ABC):
     attribute_requests : AttributeRequestsABC = None
     deposition_requests : DepositionRequestsABC = None
     pats : PATABC = None
+    sequences : SequencesABC = None
 
     def __init__(self):
         """The abstract database class that defines
@@ -345,6 +347,10 @@ class DatabaseABC(ABC):
             raise NotImplementedError("A database class must have the pats attribute defined.")
         if not isinstance(self.pats, PATABC):
             raise TypeError("The pats class must be an instance of the PATABC.")
+        if self.sequences is None:
+            raise NotImplementedError("A database class must have the sequences attribute defined.")
+        if not isinstance(self.sequences, SequencesABC):
+            raise TypeError("The sequences class must be an instance of the SequencesABC.")
 
     def submission_exists(self, tag : str) -> bool:
         """Checks if the tag is associated with a dataset. 

@@ -29,6 +29,7 @@ from routers.submission.analysis import pca, volcano, annotations as submission_
 from routers.submission import permissions as submissions_permissions
 from routers.submission import export as submission_export 
 from routers.submission import durations as submission_durations
+from routers.submission import sequences as submission_sequences
 from routers.authentication import token, user
 from routers.authentication import pats as user_pats
 from routers.info import info
@@ -188,6 +189,7 @@ router_sources = [policy_permissions,
                   plates,
                   modular_procedures,
                   submission_durations,
+                  submission_sequences,
                   automation
 ]
     

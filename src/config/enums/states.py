@@ -5,7 +5,7 @@ class SubmissionStatesEnums(IntEnum):
     Enumerate of the submission states
     """
     CANCELED = -2 
-    PAUSED = -1
+    INITIATED = -1
     SUBMITTED = 0 
     PROCESSED = 1 
     MEASURING = 2
@@ -17,7 +17,7 @@ class SubmissionStatesEnums(IntEnum):
 
 class SubmissionStateColors(Enum):
     CANCELED = "#1e3f49"
-    PAUSED = "#484848"
+    INITIATED = "#484848"
     SUBMITTED = "#cfcfcf"
     PROCESSED = "#93b98e" 
     MEASURING = "#558ba4"
