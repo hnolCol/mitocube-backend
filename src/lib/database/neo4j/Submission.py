@@ -1227,7 +1227,7 @@ class Neo4JSubmissions(SubmissionsABC):
     
     def get_proteomes(self, tag : str) -> List[str]:
         query = (
-            "MATCH (submission:Submission {tag : $tag})-[:HAS_APPLICATION]->(ca:ConditionApplication)<-[:OF_ATTRIBUTE]-(a:Attribute {tag : 'att_proteome'}) "
+            "MATCH (submission:Submission {tag : $tag})-[:HAS_APPLICATION]->(ca:ConditionApplication)-[:OF_ATTRIBUTE]->(a:Attribute {tag : 'att_proteome'}) "
             "MATCH (ca)-[:INSTANCE_OF]->(t:Trait)"
             "RETURN t.tag "
         )

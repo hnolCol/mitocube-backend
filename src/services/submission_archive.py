@@ -199,6 +199,7 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
     sample_rows = db.samples.get_samples_export_data(submission_tag=submission_tag, include_sample_name=True)
     sample_list_tsv = build_sample_list_tsv(sample_rows.to_dict(orient="records"))
 
+    proteome_tags = db.submissions.get_proteomes(tag=submission_tag)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         root = f"{submission_tag}/"
@@ -213,6 +214,11 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
         report_name = f"{root}00_study/submission_report.md"
         archive.writestr(report_name, report_markdown)
         archive.writestr(f"{root}00_study/submission_report.html", markdown_to_html(report_markdown, f"{submission_tag} report"))
+
+        proteome_config = "proteome_tags:\n" + "".join(
+            f"  - {tag}\n" for tag in (proteome_tags or [])
+        )
+        archive.writestr(f"{root}03_processed/config.yml", proteome_config)
 
         archive.writestr(f"{root}01_samples/00_metadata/sample_list.txt", sample_list_tsv)
 
