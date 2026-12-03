@@ -67,7 +67,7 @@ class AnalyticRunModel(BaseModel):
     name : str
     # label : str = Field(...,default_factory=lambda : get_random_string(n=3))
     measured_at : Optional[float] = None #timestamp 
-    index : int  #order prior scramble
+    #index : int  #order prior scramble
     measurement_index : int #Measurement index if not scrambled, equals index
     plate_index : int #
     column_index : int # the index of column in the plate (e.g. integer)
