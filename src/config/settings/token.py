@@ -19,10 +19,17 @@ def _duration_from_minutes(value):
 HoursDuration = Annotated[timedelta, BeforeValidator(_duration_from_hours)]
 MinutesDuration = Annotated[timedelta, BeforeValidator(_duration_from_minutes)]
 
+REFRESH_TOKEN_MAX_DAYS = 3
+
 class UserToken(BaseSettings):
     """BaseSettings for a user token"""
     expires_after_hours : HoursDuration = timedelta(hours=48)
     expires_after_minutes : MinutesDuration = timedelta(minutes=15)
+    """Lifetime of a verified session access token. Short-lived on purpose:
+    the frontend silently renews it via the refresh-token cookie."""
+    access_expires_after_minutes : MinutesDuration = timedelta(minutes=15)
+    """Lifetime of a refresh token in days. Hard-capped at REFRESH_TOKEN_MAX_DAYS."""
+    refresh_expires_after_days : int = REFRESH_TOKEN_MAX_DAYS
     jwt_key : SecretStr = Field(
         ...,
         description="JWT signing key - REQUIRED, no default for security. Generate with: python -m config.secrets.generator --jwt"
@@ -39,6 +46,12 @@ class UserToken(BaseSettings):
 @lru_cache()
 def get_user_token_settings():
     return UserToken()
+
+
+def get_refresh_token_expiry_delta(settings: UserToken | None = None) -> timedelta:
+    """Refresh-token lifetime, clamped to the hard maximum of REFRESH_TOKEN_MAX_DAYS."""
+    settings = settings or get_user_token_settings()
+    return timedelta(days=min(settings.refresh_expires_after_days, REFRESH_TOKEN_MAX_DAYS))
 
 
 class MFASettings(BaseSettings):

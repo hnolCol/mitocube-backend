@@ -32,6 +32,9 @@ class General(BaseSettings):
     address again with an emailed code at login. 0 disables the check."""
     email_reverification_interval_days : int = 0
 
+    """Set the Secure flag on auth cookies. Disable only for local http development."""
+    cookie_secure : bool = True
+
     """Expose the OpenAPI schema and ReDoc endpoint at /api/doc. Only enable
     in development; production deployments should keep this disabled."""
     docs_enabled : bool = False

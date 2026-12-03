@@ -2,7 +2,7 @@ import pyotp
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 
-from fastapi import APIRouter, Depends, BackgroundTasks,  HTTPException
+from fastapi import APIRouter, Depends, BackgroundTasks,  HTTPException, Response
 from routers.authentication.token import create_access_token, get_time_stamp
 from config.models.user import UserModel
 from config.models.mfa import MFASetupResponse, MFAEnableRequest, MFAStatusResponse, MFADisableRequest
@@ -16,6 +16,7 @@ from config.exceptions.HTTPExceptions import (
 from cryptography.fernet import Fernet
 
 from config.models.token.token import TokenResponse
+from services.auth_tokens import create_session_tokens, set_auth_cookies
 GENERAL_SETTINGS = get_general_settings()
 TOKEN_SETTINGS = get_user_token_settings()
 MFA_SETTINGS = get_mfa_settings()
@@ -53,7 +54,7 @@ def setup_mfa(token: dict = Depends(check_mfa_setup_token), db : DatabaseABC = D
 
 
 @router.post("/enable", response_model=TokenResponse)
-def enable_mfa(payload: MFAEnableRequest, token: dict = Depends(check_mfa_setup_token), db : DatabaseABC = Depends(get_db)):
+def enable_mfa(payload: MFAEnableRequest, response: Response, token: dict = Depends(check_mfa_setup_token), db : DatabaseABC = Depends(get_db)):
     user_tag = token["tag"]
     db_user = db.users.get_user_by_tag(user_tag)
     if db_user is None or not db_user.mfa_secret:
@@ -71,11 +72,9 @@ def enable_mfa(payload: MFAEnableRequest, token: dict = Depends(check_mfa_setup_
     # Enrollment complete — mint the real, fully verified session now.
     db.users.set_last_login(tag=user_tag)
     user = db.users.get_user_by_tag(user_tag)
-    jwt_token = create_access_token(
-        user.model_dump(), key_subset=["tag"],
-        add_dict={"verified": True, "verified_at": get_time_stamp()},
-    )
-    return TokenResponse(success=True, token=jwt_token, verified=True,
+    session = create_session_tokens(user)
+    set_auth_cookies(response, session["access_token"], session["refresh_token"])
+    return TokenResponse(success=True, token=session["access_token"], verified=True,
                           role=user.role, firstname=user.firstname,
                           lastname=user.lastname, tag=user.tag,
                           mfa_enabled=True)
