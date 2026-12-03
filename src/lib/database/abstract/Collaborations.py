@@ -42,10 +42,11 @@ class CollaborationsABC(ABC):
         """Returns all collaboration requests for a submission."""
 
     @abstractmethod
-    def get_pending_collaboration_requests_for_head(self, user_tag : str) -> List[CollaborationRequestModel]:
-        """Returns the pending collaboration requests that the given research
-        group head (PI) can approve: requests of members of the groups they lead
-        and requests for submissions created by members of their groups."""
+    def get_pending_collaboration_requests_for_head(self, user_tag : str, include_member_groups : bool = False) -> List[CollaborationRequestModel]:
+        """Returns the pending collaboration requests visible to the given user: requests of
+        members of the groups they lead (as head/PI) and requests for submissions created by
+        members of their groups; with include_member_groups, the same for all groups they are
+        a member of. Approving/denying still requires the corresponding rights."""
 
     @abstractmethod
     def get_pending_collaboration_requests_for_user(self, user_tag : str) -> List[CollaborationRequestModel]:

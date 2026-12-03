@@ -21,6 +21,18 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
 
 research_group_not_found_exception = HTTPException(status_code=404, detail="Research group not found")
 
+def _check_can_manage_research_group(research_group_tag : str, user : UserModel, db : DatabaseABC):
+    """Curators and admins may manage every research group; below that, the head (PI)
+    of the group and group curators who are members of the group may manage their own."""
+    if not db.research_groups.exists(tag = research_group_tag):
+        raise research_group_not_found_exception
+    if user.role >= UserRolesEnum.CURATOR:
+        return
+    is_member = research_group_tag in (db.research_groups.find(user_tags = [user.tag], limit = None) or [])
+    is_head = db.research_groups.is_head(user_tag = user.tag, group_tag = research_group_tag)
+    if not (is_head or (user.role >= UserRolesEnum.GROUP_CURATOR and is_member)):
+        raise HTTPException(status_code=403, detail="Only a curator, the head (PI) of the research group or a group curator member of the group can manage this research group.")
+
 @router.get("/q", response_model=List[str])
 def find_research_groups(search_string: Optional[str] = None, user_tags: Optional[str] = None, submission_tags: Optional[str] = None, limit: int = 40, user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]:
     """Finds research groups matching the search criteria."""
@@ -41,19 +53,19 @@ def get_research_groups(user : UserModel = Depends(get_user_from_token), db : Da
     
 @router.get("/{research_group_tag}/users/count")
 def get_research_group_user_count(research_group_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> int:
-    """ 
+    ""
     if not db.research_groups.exists(tag = research_group_tag):
         raise research_group_not_found_exception
     return db.research_groups.get_users_count(tag = research_group_tag)
 
 @router.get("/{research_group_tag}/submissions/count")
 def get_research_group_submission_count(research_group_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> int:
-    """  
+    ""
     if not db.research_groups.exists(tag = research_group_tag):
         raise research_group_not_found_exception
     return db.research_groups.get_submissions_count(tag = research_group_tag)
 
-@router.patch("/{research_group_tag}", summary="Updates the properties of a research group. Requires at least curator rights.")
+@router.patch("/{research_group_tag}", summary="Updates the properties of a research group. Requires at least curator rights, or being the head (PI) of the group or a group curator member of the group.")
 def update_research_group(research_group_tag : str,
                           text : str,
                           abbreviation : str,
@@ -62,7 +74,7 @@ def update_research_group(research_group_tag : str,
                           institute : str,
                           profile_text : Optional[str] = None,
                           url : Optional[str] = None,
-                          user : UserModel = Depends(is_user_at_least_curator),
+                          user : UserModel = Depends(get_user_from_token),
                           db : DatabaseABC = Depends(get_db)) -> bool:
     """
     Updates the properties of the research group with the given tag.
@@ -70,6 +82,11 @@ def update_research_group(research_group_tag : str,
     """
     if not db.research_groups.exists(tag = research_group_tag):
         raise research_group_not_found_exception
+    if user.role < UserRolesEnum.CURATOR:
+        is_member = research_group_tag in (db.research_groups.find(user_tags = [user.tag], limit = None) or [])
+        is_head = db.research_groups.is_head(user_tag = user.tag, group_tag = research_group_tag)
+        if not (is_head or (user.role >= UserRolesEnum.GROUP_CURATOR and is_member)):
+            raise HTTPException(status_code=403, detail="Only a curator, the head (PI) of the research group or a group curator member of the group can update the research group.")
     research_group = ResearchGroupInput(
         text = text,
         abbreviation = abbreviation,
@@ -97,13 +114,16 @@ def add_research_group(research_group : ResearchGroupInput, user : UserModel = D
     return tag
 
 @router.post("/{research_group_tag}/users")
-def insert_users_to_research_group(research_group_tag : str, user_tags : List[str], user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)):
+def insert_users_to_research_group(research_group_tag : str, user_tags : List[str], user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
     ""
+    _check_can_manage_research_group(research_group_tag = research_group_tag, user = user, db = db)
     db.research_groups.insert_users(tag = research_group_tag, user_tags = user_tags)
+
     
 @router.delete("/{research_group_tag}/users")
-def remove_users_from_research_group(research_group_tag : str, user_tags : List[str], user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)):
+def remove_users_from_research_group(research_group_tag : str, user_tags : List[str], user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
     ""
+    _check_can_manage_research_group(research_group_tag = research_group_tag, user = user, db = db)
     db.research_groups.remove_users(tag = research_group_tag, user_tags = user_tags)
     
     
@@ -153,7 +173,10 @@ def get_my_shared_submissions_overview(user : UserModel = Depends(get_user_from_
     currently shared with (approved and separately pending share requests) and the tags of the
     users collaborating on it via approved collaboration requests.
     """
-    return db.research_groups.get_shared_submissions_overview(user_tag = user.tag)
+    return db.research_groups.get_shared_submissions_overview(
+        user_tag = user.tag,
+        include_member_groups = user.role >= UserRolesEnum.GROUP_CURATOR,
+    )
 
 @router.get("/sharing/overview", response_model=Dict,
             summary="Returns the platform-wide submission sharing overview: consortium shares, explore view collaborations and explore-disabled research groups. Requires at least curator rights.")
@@ -272,12 +295,13 @@ def get_research_group_heads(research_group_tag : str, user : UserModel = Depend
     return db.research_groups.get_heads(tag = research_group_tag)
     
 @router.post("/{research_group_tag}/heads/{user_tag}", summary="Makes a user a head (PI) of the research group and promotes them to at least group curator. Requires at least curator rights.")
-def set_research_group_head(research_group_tag : str, user_tag : str, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> bool:
+def set_research_group_head(research_group_tag : str, user_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
     """
     Makes a user a head (PI) of the research group. The new head (PI) is
     automatically promoted to at least group curator (role 2); an existing
     higher role is never lowered. Requires at least curator rights.
     """
+    _check_can_manage_research_group(research_group_tag = research_group_tag, user = user, db = db)
     if not db.research_groups.exists(tag = research_group_tag):
         raise research_group_not_found_exception
     if not db.users.exists(tag = user_tag):
@@ -290,10 +314,11 @@ def set_research_group_head(research_group_tag : str, user_tag : str, user : Use
     return True
     
 @router.delete("/{research_group_tag}/heads/{user_tag}", summary="Removes a user as head (PI) of the research group. Requires at least curator rights.")
-def remove_research_group_head(research_group_tag : str, user_tag : str, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> bool:
+def remove_research_group_head(research_group_tag : str, user_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
     """
     Removes a user as head (PI) of the research group. Requires at least curator rights.
     """
+    _check_can_manage_research_group(research_group_tag = research_group_tag, user = user, db = db)
     if not db.research_groups.exists(tag = research_group_tag):
         raise research_group_not_found_exception
     db.research_groups.remove_head(group_tag = research_group_tag, user_tag = user_tag)

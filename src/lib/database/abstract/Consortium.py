@@ -129,7 +129,7 @@ class ConsortiumABC(ABC):
         created with status pending and requires the approval of a research group head (PI)."""
 
     @abstractmethod
-    def get_pending_share_requests_for_head(self, user_tag : str) -> List[Dict]:
+    def get_pending_share_requests_for_head(self, user_tag : str, include_member_groups : bool = False) -> List[Dict]:
         """Returns the pending share requests that the given research group head (PI) can approve"""
 
     @abstractmethod

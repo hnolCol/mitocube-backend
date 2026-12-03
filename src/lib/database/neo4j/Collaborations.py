@@ -315,26 +315,31 @@ class Neo4JCollaborations(CollaborationsABC):
         r = self._driver.execute_query(query, submission_tag = submission_tag, result_transformer_=Result.data)
         return [self._row_to_request_model(row) for row in r]
 
-    def get_pending_collaboration_requests_for_head(self, user_tag : str) -> List[CollaborationRequestModel]:
-        """Returns the pending collaboration requests the given research group head
-        (PI) can approve: requests of members of the groups they lead and requests
-        for submissions created by members of their groups."""
+    def get_pending_collaboration_requests_for_head(self, user_tag : str, include_member_groups : bool = False) -> List[CollaborationRequestModel]:
+        """Returns the pending collaboration requests visible to the given user: requests of
+        members of the groups they lead (as head/PI) and requests for submissions created by
+        members of their groups; with include_member_groups, the same for all groups they are
+        a member of (group curators). Approving/denying still requires the corresponding rights."""
+        scope = (
+            "(EXISTS { MATCH (u)-[:HEAD_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(other) } "
+            "OR ($include_member_groups AND EXISTS { MATCH (u)-[:MEMBER_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(other) }))"
+        )
         query = (
-            "MATCH (pi:User {tag : $user_tag})-[:HEAD_OF]->(rg:ResearchGroup)<-[:MEMBER_OF]-(requester:User) "
-            "MATCH (requester)-[:REQUESTED]->(cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s:Submission) "
+            "MATCH (u:User {tag : $user_tag}), (other:User) WHERE " + scope + " "
+            "MATCH (other)-[:REQUESTED]->(cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s:Submission) "
             "WHERE cr.status = 'pending' "
             "RETURN DISTINCT cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
             "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
             "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, cr.status AS status "
             "UNION "
-            "MATCH (pi:User {tag : $user_tag})-[:HEAD_OF]->(rg:ResearchGroup)<-[:MEMBER_OF]-(owner:User) "
-            "MATCH (owner)-[:CREATED]->(s:Submission)<-[:FOR_SUBMISSION]-(cr:CollaborationRequest) "
+            "MATCH (u:User {tag : $user_tag}), (other:User) WHERE " + scope + " "
+            "MATCH (other)-[:CREATED]->(s:Submission)<-[:FOR_SUBMISSION]-(cr:CollaborationRequest) "
             "WHERE cr.status = 'pending' "
             "RETURN DISTINCT cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
             "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
             "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, cr.status AS status "
         )
-        r = self._driver.execute_query(query, user_tag = user_tag, result_transformer_=Result.data)
+        r = self._driver.execute_query(query, user_tag = user_tag, include_member_groups = include_member_groups, result_transformer_=Result.data)
         return [self._row_to_request_model(row) for row in r]
 
     def get_pending_collaboration_requests_for_user(self, user_tag : str) -> List[CollaborationRequestModel]:

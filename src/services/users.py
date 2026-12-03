@@ -196,6 +196,20 @@ def is_genotype_creator_or_curator_or_scoped_group_curator(genotype_tag : str, u
         return user
     raise user_role_too_low
 
+def can_delete_genotype(genotype_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:
+    """Checks if the user may delete the genotype: admins always, group curators
+    only if the genotype is not connected to any samples and one of their
+    research groups contains the creator of the genotype. raises an exception otherwise."""
+    if not db.genotypes.exists(tag = genotype_tag):
+        raise tag_not_found
+    if user.role >= UserRolesEnum.ADMIN:
+        return user
+    if (user.role == UserRolesEnum.GROUP_CURATOR
+            and db.genotypes.shares_group_with_creator(user_tag = user.tag, tag = genotype_tag)
+            and db.genotypes.count_samples(tag = genotype_tag) == 0):
+        return user
+    raise user_role_too_low
+
 def is_user_admin(user : UserModel = Depends(get_user_from_token)) -> UserModel:
     """Checks if the user is at least admin.
     raises an exception if the userrole is not admin."""
@@ -217,6 +231,17 @@ def is_creator_of_submission_or_curator(submission_tag : str, user : UserModel =
             return user
         if user.role == UserRolesEnum.GROUP_CURATOR and db.submission_filter.has_user_access(user_tag = user.tag, submission_tag = submission_tag):
             return user
+    raise user_role_too_low
+
+def is_creator_of_submission_or_global_curator(submission_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:
+    """Checks if the user is the creator of the submission or at least a global
+    curator (group curators are deliberately not included).
+    raises an exception otherwise."""
+    if not db.submissions.exists(tag = submission_tag):
+        raise submission_tag_not_found
+    creator_tag = db.submissions.get_creator(tag = submission_tag)
+    if user.tag == creator_tag or user.role >= UserRolesEnum.CURATOR:
+        return user
     raise user_role_too_low
 
 def is_collaboration_manager_of_submission(submission_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:

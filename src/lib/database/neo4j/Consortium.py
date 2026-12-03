@@ -595,17 +595,16 @@ class Neo4JConsortium(ConsortiumABC):
         invalidate_all_cached_scopes()  # shares affect the scope of all consortium member group users
         return r[0] > 0
 
-    def get_pending_share_requests_for_head(self, user_tag : str) -> List[Dict]:
-        """Returns the pending share requests that the given research group head (PI) can approve.
-        A head sees the requests of the users that are members of the research groups they lead."""
+    def get_pending_share_requests_for_head(self, user_tag : str, include_member_groups : bool = False) -> List[Dict]:
         query = (
-            "MATCH (pi:User {tag : $user_tag})-[:HEAD_OF]->(rg:ResearchGroup)<-[:MEMBER_OF]-(owner:User) "
-            "MATCH (owner)-[:CREATED]->(s:Submission)-[r:SHARED_WITH]->(c:Consortium) "
+            "MATCH (u:User {tag : $user_tag}), (owner:User)-[:CREATED]->(s:Submission)-[r:SHARED_WITH]->(c:Consortium) "
             "WHERE r.status = 'pending' "
+            "  AND (EXISTS { MATCH (u)-[:HEAD_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(owner) } "
+            "       OR ($include_member_groups AND EXISTS { MATCH (u)-[:MEMBER_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(owner) })) "
             "RETURN s.tag AS submission_tag, c.tag AS consortium_tag, r.requested_by AS requested_by, r.created_at AS created_at "
             "ORDER BY r.created_at DESC "
         )
-        r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, result_transformer_=Result.data)
+        r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, include_member_groups = include_member_groups, result_transformer_=Result.data)
         return list(r) if r else []
 
     def approve_share_request(self, consortium_tag : str, submission_tag : str, user_tag : str) -> bool:
