@@ -235,7 +235,9 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
         )
         if len(submission_sequences) > 0:
             proteome_config += "sequences:\n" + "".join(
-                f"  - tag: {sequence.tag}\n    name: {sequence.name if sequence.name else ''}\n"
+                f"  - tag: {sequence.tag}\n"
+                f"    name: {sequence.name if sequence.name else ''}\n"
+                f"    sequence: {sequence.sequence}\n"
                 for sequence in submission_sequences
             )
         archive.writestr(f"{root}03_processed/config.yml", proteome_config)
