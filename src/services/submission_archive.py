@@ -165,6 +165,20 @@ def build_sample_list_tsv(rows) -> str:
     return "\n".join(lines)
 
 
+def build_sequences_fasta(sequences) -> str:
+    """Builds a FASTA string of the additional sequences of a submission (e.g. a
+    transgene without a UniProt entry). The header is the sequence tag followed by
+    the optional name given in the submission."""
+    lines = []
+    for sequence in sequences:
+        header = f">{sequence.tag} {sequence.name if sequence.name else ''}".strip()
+        lines.append(header)
+        content = sequence.sequence
+        for idx in range(0, len(content), 60):
+            lines.append(content[idx:idx + 60])
+    return "\n".join(lines) + "\n"
+
+
 def _iter_folders(structure: Optional[Dict], prefix: str = ""):
     """Yield all folder paths (including empty ones) defined by the structure."""
     if not structure:
@@ -200,6 +214,7 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
     sample_list_tsv = build_sample_list_tsv(sample_rows.to_dict(orient="records"))
 
     proteome_tags = db.submissions.get_proteomes(tag=submission_tag)
+    submission_sequences = db.sequences.get_submission_sequences(submission_tag=submission_tag)
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         root = f"{submission_tag}/"
@@ -218,7 +233,15 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
         proteome_config = "proteome_tags:\n" + "".join(
             f"  - {tag}\n" for tag in (proteome_tags or [])
         )
+        if len(submission_sequences) > 0:
+            proteome_config += "sequences:\n" + "".join(
+                f"  - tag: {sequence.tag}\n    name: {sequence.name if sequence.name else ''}\n"
+                for sequence in submission_sequences
+            )
         archive.writestr(f"{root}03_processed/config.yml", proteome_config)
+
+        if len(submission_sequences) > 0:
+            archive.writestr(f"{root}03_processed/submission_sequences.fasta", build_sequences_fasta(submission_sequences))
 
         archive.writestr(f"{root}01_samples/00_metadata/sample_list.txt", sample_list_tsv)
 

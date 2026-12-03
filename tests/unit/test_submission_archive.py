@@ -46,9 +46,17 @@ class FakeSubmissionsDB:
         return ["proteome_mouse"]
 
 
+class FakeSequencesDB:
+    def get_submission_sequences(self, submission_tag):
+        from config.models.submissions.sequences import SubmissionSequenceResponseModel
+        return [SubmissionSequenceResponseModel(tag="seq_abc123", name="transgene GFP",
+                                                sequence="MVSKGEEELSKGIEEF", length=16)]
+
+
 class FakeDB:
     samples = FakeSamplesDB()
     submissions = FakeSubmissionsDB()
+    sequences = FakeSequencesDB()
 
 
 @pytest.fixture
@@ -117,6 +125,17 @@ def test_proteome_config_lists_proteome_tags(archive_bytes):
         config = archive.read("sub-1/03_processed/config.yml").decode("utf-8")
     assert "proteome_tags:" in config
     assert "- proteome_mouse" in config
+
+
+def test_sequences_are_exported_to_config_and_fasta(archive_bytes):
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        config = archive.read("sub-1/03_processed/config.yml").decode("utf-8")
+        fasta = archive.read("sub-1/03_processed/submission_sequences.fasta").decode("utf-8")
+    assert "sequences:" in config
+    assert "tag: seq_abc123" in config
+    assert "name: transgene GFP" in config
+    assert fasta.startswith(">seq_abc123 transgene GFP\n")
+    assert "MVSKGEEELSKGIEEF" in fasta
 
 
 def test_sample_list_matches_samples_page_download(archive_bytes):
