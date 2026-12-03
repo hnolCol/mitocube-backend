@@ -532,7 +532,7 @@ class Neo4JInstruments(InstrumentsABC):
                 state = s["submission_state"]
                 if state == SubmissionStatesEnums.MEASURING:
                     measuring.append(s)
-                elif state in (SubmissionStatesEnums.SUBMITTED, SubmissionStatesEnums.PROCESSED, SubmissionStatesEnums.PAUSED):
+                elif state in (SubmissionStatesEnums.SUBMITTED, SubmissionStatesEnums.PROCESSED, SubmissionStatesEnums.MEASURING_PAUSED):
                     queued.append(s)
                 else:
                     past.append(s)
@@ -607,7 +607,7 @@ class Neo4JInstruments(InstrumentsABC):
         r = self._driver.execute_query(
             query, routing_="r", result_transformer_=Result.data,
             instrument_tag=instrument_tag,
-            active_states=[SubmissionStatesEnums.SUBMITTED, SubmissionStatesEnums.PROCESSED, SubmissionStatesEnums.MEASURING, SubmissionStatesEnums.PAUSED]
+            active_states=[SubmissionStatesEnums.SUBMITTED, SubmissionStatesEnums.PROCESSED, SubmissionStatesEnums.MEASURING, SubmissionStatesEnums.MEASURING_PAUSED]
         )
         total = len(r)
         page = r[offset:offset + limit]
@@ -649,7 +649,7 @@ class Neo4JInstruments(InstrumentsABC):
         )
     
     def pause_measuring_submissions(self, instrument_tag: str) -> List[str]:
-        """Set the state of all submissions on this instrument whose latest state is MEASURING to PAUSED, and return their tags."""
+        """Set the state of all submissions on this instrument whose latest state is MEASURING to MEASURING_PAUSED, and return their tags."""
         query = (
             "MATCH (inst:Trait {tag: $instrument_tag})<-[:MEASURED_BY]-(rl:RunList)<-[:HAS_RUNLIST]-(sub:Submission) "
             "WITH DISTINCT sub "
@@ -666,7 +666,7 @@ class Neo4JInstruments(InstrumentsABC):
             query, routing_="w", result_transformer_=Result.value,
             instrument_tag=instrument_tag,
             measuring=SubmissionStatesEnums.MEASURING,
-            paused=SubmissionStatesEnums.PAUSED,
+            paused=SubmissionStatesEnums.MEASURING_PAUSED,
         )
 
     def set_sample_measuring(self, sample_tag : str, instrument_tags : List[str] = None, user_tag : str = None) -> SampleMeasuringResponseModel:

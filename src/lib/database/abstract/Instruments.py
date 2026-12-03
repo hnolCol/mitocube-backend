@@ -113,7 +113,7 @@ class InstrumentsABC(ABC):
 
     @abstractmethod
     def pause_measuring_submissions(self, instrument_tag: str) -> List[str]:
-        """Set the state of all submissions on this instrument whose latest state is MEASURING to PAUSED, and return their tags."""
+        """Set the state of all submissions on this instrument whose latest state is MEASURING to MEASURING_PAUSED, and return their tags."""
 
     @abstractmethod
     def set_sample_measuring(self, sample_tag : str, instrument_tags : List[str] = None, user_tag : str = None) -> SampleMeasuringResponseModel:

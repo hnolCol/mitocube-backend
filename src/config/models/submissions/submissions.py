@@ -11,6 +11,7 @@ from pydantic import field_serializer
 from config.models.attributes import AttributeModel, AttributeTree
 from config.models.submissions.timeline import TimeLineModel
 from config.models.submissions.runs import RunListModel
+from config.models.submissions.sequences import SubmissionSequenceModel
 
 from config.models.annotations.feature import FeatureModel
 
@@ -83,6 +84,8 @@ class NewSubmissionModel(BaseModel):
     links : List[SubmissionLink] = None
     linked_submission_tags : Optional[List[str]] = None
     genotypes : Optional[List[List[str]]] = Field(default_factory=list)
+    samples_submitted : bool = True
+    sequences : List[SubmissionSequenceModel] = Field(default_factory=list)
     
   
     # datasetAttributes : Dict[str,List[str]] # <attribute_tag, List[trait_tag]>

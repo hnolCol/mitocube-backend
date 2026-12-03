@@ -680,8 +680,12 @@ def add_submission(background_task : BackgroundTasks , submission : NewSubmissio
     links = [link.model_dump(mode="json") for link in (submission.links or []) if link.url and str(link.url).strip() not in ("", "https://")]
     if len(links) > 0:
         db.submissions.set_links(tag = submission.tag, links = links)
-    #set the state to submitted
-    db.submissions.set_state(tag = submission.tag, state = SubmissionStatesEnums.SUBMITTED, user_tag = user.tag) 
+    #set the state to submitted or awaiting samples (samples not yet delivered to the facility)
+    initial_state = SubmissionStatesEnums.SUBMITTED if submission.samples_submitted else SubmissionStatesEnums.AWAITING_SAMPLES
+    db.submissions.set_state(tag = submission.tag, state = initial_state, user_tag = user.tag)
+    #add sequences that are not part of the proteome (e.g. transgenes without a UniProt entry)
+    for sequence in submission.sequences:
+        db.sequences.add_to_submission(submission_tag = submission.tag, sequence = sequence.sequence, user_tag = user.tag, name = sequence.name) 
     db.submissions.insert_attributes(tag = submission.tag, traits = submission.dataset_attributes) 
     #insert samples and sample conditions (attributes/traits)
     for idx,sample_name in enumerate(submission.sample_names):
