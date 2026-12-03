@@ -606,6 +606,19 @@ class Neo4JConsortium(ConsortiumABC):
         )
         r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, include_member_groups = include_member_groups, result_transformer_=Result.data)
         return list(r) if r else []
+    
+    def get_pending_share_requests_for_user(self, user_tag : str) -> List[Dict]:
+        """Returns the pending share requests the given user filed themselves, so a user can
+        see (and revoke) their own requests; the PI of the owners group decides them via
+        get_pending_share_requests_for_head."""
+        query = (
+            "MATCH (s:Submission)-[r:SHARED_WITH]->(c:Consortium) "
+            "WHERE r.status = 'pending' AND r.requested_by = $user_tag "
+            "RETURN s.tag AS submission_tag, c.tag AS consortium_tag, r.requested_by AS requested_by, r.created_at AS created_at "
+            "ORDER BY r.created_at DESC "
+        )
+        r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, result_transformer_=Result.data)
+        return list(r) if r else []
 
     def approve_share_request(self, consortium_tag : str, submission_tag : str, user_tag : str) -> bool:
         """Approves a pending share request, making the submission accessible to the consortium"""

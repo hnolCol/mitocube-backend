@@ -101,19 +101,84 @@ class Neo4JCollaborations(CollaborationsABC):
             requested_for_group_tag = row.get("requested_for_group_tag"),
             message = row.get("message"),
             status = row.get("status", "pending"),
+            submission_title = row.get("submission_title"),
+            submission_group_tag = row.get("submission_group_tag"),
+            submission_group_text = row.get("submission_group_text"),
         )
 
     def get_collaboration_request(self, request_tag : str) -> Optional[CollaborationRequestModel]:
         query = (
             "MATCH (cr:CollaborationRequest {tag : $request_tag})-[:FOR_SUBMISSION]->(s:Submission) "
+            "OPTIONAL MATCH (owner:User)-[:CREATED]->(s) "
+            "OPTIONAL MATCH (owner)-[:MEMBER_OF]->(rg:ResearchGroup) "
             "RETURN cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
             "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
             "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, "
-            "cr.status AS status "
+            "cr.status AS status, s.title AS submission_title, rg.tag AS submission_group_tag, rg.text AS submission_group_text "
         )
         r = self._driver.execute_query(query, request_tag = request_tag, result_transformer_=Result.data)
         if len(r) == 0: return None
         return self._row_to_request_model(r[0])
+
+    def get_collaboration_requests_for_submission(self, submission_tag : str) -> List[CollaborationRequestModel]:
+        query = (
+            "MATCH (cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s:Submission {tag : $submission_tag}) "
+            "OPTIONAL MATCH (owner:User)-[:CREATED]->(s) "
+            "OPTIONAL MATCH (owner)-[:MEMBER_OF]->(rg:ResearchGroup) "
+            "RETURN cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
+            "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
+            "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, cr.status AS status, "
+            "s.title AS submission_title, rg.tag AS submission_group_tag, rg.text AS submission_group_text "
+        )
+        r = self._driver.execute_query(query, submission_tag = submission_tag, result_transformer_=Result.data)
+        return [self._row_to_request_model(row) for row in r]
+
+    def get_pending_collaboration_requests_for_head(self, user_tag : str, include_member_groups : bool = False) -> List[CollaborationRequestModel]:
+        """Returns the pending collaboration requests visible to the given user: requests of
+        members of the groups they lead (as head/PI) and requests for submissions created by
+        members of their groups; with include_member_groups, the same for all groups they are
+        a member of (group curators). Approving/denying still requires the corresponding rights."""
+        scope = (
+            "(EXISTS { MATCH (u)-[:HEAD_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(other) } "
+            "OR ($include_member_groups AND EXISTS { MATCH (u)-[:MEMBER_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(other) }))"
+        )
+        query = (
+            "MATCH (u:User {tag : $user_tag}), (other:User) WHERE " + scope + " "
+            "MATCH (other)-[:REQUESTED]->(cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s:Submission) "
+            "WHERE cr.status = 'pending' "
+            "OPTIONAL MATCH (owner:User)-[:CREATED]->(s) "
+            "OPTIONAL MATCH (owner)-[:MEMBER_OF]->(rg:ResearchGroup) "
+            "RETURN DISTINCT cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
+            "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
+            "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, cr.status AS status, "
+            "s.title AS submission_title, rg.tag AS submission_group_tag, rg.text AS submission_group_text "
+            "UNION "
+            "MATCH (u:User {tag : $user_tag}), (other:User) WHERE " + scope + " "
+            "MATCH (other)-[:CREATED]->(s:Submission)<-[:FOR_SUBMISSION]-(cr:CollaborationRequest) "
+            "WHERE cr.status = 'pending' "
+            "OPTIONAL MATCH (owner:User)-[:CREATED]->(s) "
+            "OPTIONAL MATCH (owner)-[:MEMBER_OF]->(rg:ResearchGroup) "
+            "RETURN DISTINCT cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
+            "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
+            "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, cr.status AS status, "
+            "s.title AS submission_title, rg.tag AS submission_group_tag, rg.text AS submission_group_text "
+        )
+        r = self._driver.execute_query(query, user_tag = user_tag, include_member_groups = include_member_groups, result_transformer_=Result.data)
+        return [self._row_to_request_model(row) for row in r]
+
+    def get_pending_collaboration_requests_for_user(self, user_tag : str) -> List[CollaborationRequestModel]:
+        query = (
+            "MATCH (u:User {tag : $user_tag})-[:REQUESTED]->(cr:CollaborationRequest)-[:FOR_SUBMISSION]->(s:Submission) "
+            "WHERE cr.status = 'pending' "
+            "OPTIONAL MATCH (owner:User)-[:CREATED]->(s) "
+            "OPTIONAL MATCH (owner)-[:MEMBER_OF]->(rg:ResearchGroup) "
+            "RETURN cr.tag AS tag, s.tag AS submission_tag, cr.requested_by AS requested_by, "
+            "cr.created_at AS created_at, cr.requested_for_user_tag AS requested_for_user_tag, "
+            "cr.requested_for_group_tag AS requested_for_group_tag, cr.message AS message, cr.status AS status, "
+            "s.title AS submission_title, rg.tag AS submission_group_tag, rg.text AS submission_group_text "
+        )
+        r = self._driver.execute_query(query, user_tag = user_tag, result_transformer_=Result.data)
+        return [self._row_to_request_model(row) for row in r]
 
     def has_pending_collaboration_request(self, submission_tag : str, requested_by : str) -> bool:
         query = (
