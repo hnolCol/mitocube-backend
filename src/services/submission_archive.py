@@ -165,17 +165,53 @@ def build_sample_list_tsv(rows) -> str:
     return "\n".join(lines)
 
 
+def _fake_uniprot_accession(sequence) -> str:
+    """Builds a deterministic fake UniProt-style accession (10 characters, the A0A
+    prefix of unreviewed entries) from the sequence tag, so the same sequence always
+    maps to the same identifier."""
+    hex_part = sequence.tag.replace("seq_", "").upper()
+    return "A0A" + hex_part[0:6].ljust(6, "0") + "1"
+
+
+def _uniprot_entry_name(sequence) -> str:
+    """Builds a UniProt-style entry name from the sequence name (e.g. transgene GFP
+    -> TRANSGENE_GFP) or a generic one if the sequence has no name."""
+    if not sequence.name:
+        return "USER_SEQUENCE"
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", sequence.name).strip("_").upper()
+    return (cleaned or "USER_SEQUENCE")[:20]
+
+
+def _sequence_as_fasta_lines(sequence) -> str:
+    """Builds the FASTA lines of a single additional sequence: a UniProt format
+    style header (e.g. >tr|A0A1B2C3D4F|TRANSGENE_GFP transgene GFP OS=unassigned OX=0 SV=1)
+    with a fake uniprot accession derived from the sequence tag, followed by the
+    sequence wrapped at 60 characters."""
+    accession = _fake_uniprot_accession(sequence)
+    entry_name = _uniprot_entry_name(sequence)
+    description = sequence.name if sequence.name else entry_name
+    header = f">tr|{accession}|{entry_name} {description} OS=unassigned OX=0 SV=1"
+    lines = [header]
+    content = sequence.sequence
+    for idx in range(0, len(content), 60):
+        lines.append(content[idx:idx + 60])
+    return lines
+
+
+def _fasta_as_yaml_block(sequence) -> str:
+    """Formats the FASTA lines of a sequence as the indented block of a YAML block
+    scalar (sequence: |), so the sequence itself is stored in the config.yml in
+    FASTA format."""
+    return "".join(f"      {line}\n" for line in _sequence_as_fasta_lines(sequence))
+
+
 def build_sequences_fasta(sequences) -> str:
     """Builds a FASTA string of the additional sequences of a submission (e.g. a
     transgene without a UniProt entry). The header is the sequence tag followed by
     the optional name given in the submission."""
     lines = []
     for sequence in sequences:
-        header = f">{sequence.tag} {sequence.name if sequence.name else ''}".strip()
-        lines.append(header)
-        content = sequence.sequence
-        for idx in range(0, len(content), 60):
-            lines.append(content[idx:idx + 60])
+        lines.extend(_sequence_as_fasta_lines(sequence))
     return "\n".join(lines) + "\n"
 
 
@@ -235,7 +271,9 @@ def build_submission_archive_zip(submission_tag: str, db) -> bytes:
         )
         if len(submission_sequences) > 0:
             proteome_config += "sequences:\n" + "".join(
-                f"  - tag: {sequence.tag}\n    name: {sequence.name if sequence.name else ''}\n"
+                f"  - tag: {sequence.tag}\n"
+                f"    name: {sequence.name if sequence.name else ''}\n"
+                f"    sequence: |\n" + _fasta_as_yaml_block(sequence)
                 for sequence in submission_sequences
             )
         archive.writestr(f"{root}03_processed/config.yml", proteome_config)

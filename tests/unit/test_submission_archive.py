@@ -134,8 +134,14 @@ def test_sequences_are_exported_to_config_and_fasta(archive_bytes):
     assert "sequences:" in config
     assert "tag: seq_abc123" in config
     assert "name: transgene GFP" in config
-    assert "MVSKGEEELSKGIEEF" not in config  # the sequence itself only lives in the fasta file
-    assert fasta.startswith(">seq_abc123 transgene GFP\n")
+    # the sequence itself is embedded in the config in fasta format (yaml block scalar)
+    accession = "A0A" + "ABC123".ljust(6, "0") + "1"
+    assert "    sequence: |" in config
+    assert f"      >tr|{accession}|TRANSGENE_GFP transgene GFP OS=unassigned OX=0 SV=1" in config
+    assert "      MVSKGEEELSKGIEEF" in config
+    # uniprot format style header with a fake uniprot accession derived from the tag
+    accession = "A0A" + "ABC123".ljust(6, "0") + "1"
+    assert fasta.startswith(f">tr|{accession}|TRANSGENE_GFP transgene GFP OS=unassigned OX=0 SV=1\n")
     assert "MVSKGEEELSKGIEEF" in fasta
 
 
