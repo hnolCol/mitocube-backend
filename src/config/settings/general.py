@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings
 from config.settings.env import get_env_file 
-from pydantic import EmailStr, DirectoryPath, HttpUrl
+from pydantic import EmailStr, DirectoryPath, HttpUrl, model_validator
 
 from typing import List, Optional
 
@@ -32,8 +32,10 @@ class General(BaseSettings):
     address again with an emailed code at login. 0 disables the check."""
     email_reverification_interval_days : int = 0
 
-    """Set the Secure flag on auth cookies. Disable only for local http development."""
-    cookie_secure : bool = True
+    """Set the Secure flag on auth cookies. If unset, it defaults to whether the
+    configured app url uses https (Secure cookies are rejected by browsers on plain
+    http). Set explicitly via COOKIE_SECURE to override."""
+    cookie_secure : Optional[bool] = None
 
     """Expose the OpenAPI schema and ReDoc endpoint at /api/doc. Only enable
     in development; production deployments should keep this disabled."""
@@ -45,7 +47,14 @@ class General(BaseSettings):
     per explored submission are exposed for the explore view graph. If False,
     tag parameters and the per-submission condition application aggregate are
     rejected."""
-    
+
+    @model_validator(mode="after")
+    def _default_cookie_secure_from_url(self):
+        """Default the auth-cookie Secure flag to the scheme of the configured app url."""
+        if self.cookie_secure is None:
+            self.cookie_secure = str(self.url).startswith("https://")
+        return self
+
     class Config:
          env_file = get_env_file()
          case_sensitive = False
