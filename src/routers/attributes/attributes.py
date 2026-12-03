@@ -6,7 +6,7 @@ import pandas as pd
 from typing import Dict 
 from config.models.user import UserModel
 from config.models.attributes import AttributeEditModel, AttributeModel, InsertTraitModel, UpdateTraitModel
-from config.enums.states import SubmissionStatesEnums
+from config.enums.states import SubmissionStatesEnums, coerce_state_tag
 
 from services.users import get_user_from_token, is_user_at_least_group_curator
 from services.submission import check_submission_access
@@ -96,7 +96,7 @@ def update_attribute(attribute_tag : str, attribute : AttributeEditModel, user :
 @router.get("/q")
 def get_attributes(
     search_string: Optional[str] = None,
-    min_state: SubmissionStatesEnums = None,
+    min_state: Optional[int] = None,
     attribute_groups: Optional[str] = None,  # Accept any string, handle parsing below
     include_traits: bool = True,
     include_parent_paths: bool = False,
@@ -115,6 +115,13 @@ def get_attributes(
 
     if attribute_groups is not None:
         attribute_groups = APIParamString(param = attribute_groups).param
+    if min_state is not None:
+        # accept both the current state scale (tags spaced by 10) and old scale values
+        # (e.g. cached attribute min states) instead of failing with a 422
+        try:
+            min_state = coerce_state_tag(min_state)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
 
     result = _get_attributes_unfiltered(
         search_string=search_string, min_state=min_state, attribute_groups=attribute_groups,
