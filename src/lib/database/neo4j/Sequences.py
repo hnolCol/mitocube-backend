@@ -58,18 +58,18 @@ class Neo4JSequences(SequencesABC):
             "MATCH (sequence:Sequence {tag : $tag}) "
             "RETURN sequence.tag AS tag, sequence.name AS name, sequence.content AS sequence, sequence.aa_length AS length "
         )
-        r = self._driver.execute_query(query, routing_="r", tag=tag)
+        r = self._driver.execute_query(query, routing_="r", tag=tag, result_transformer_=Result.data)
         if len(r) == 0:
             return None
-        return SubmissionSequenceResponseModel(**(r[0].data()))
+        return SubmissionSequenceResponseModel(**r[0])
 
     def get_submission_sequences(self, submission_tag: str) -> List[SubmissionSequenceResponseModel]:
         query = (
             "MATCH (submission:Submission {tag : $submission_tag})-[has_sequence:HAS_SEQUENCE]->(sequence:Sequence) "
             "RETURN sequence.tag AS tag, has_sequence.name AS name, sequence.content AS sequence, sequence.aa_length AS length "
         )
-        r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag)
-        return [SubmissionSequenceResponseModel(**(row.data())) for row in r]
+        r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag, result_transformer_=Result.data)
+        return [SubmissionSequenceResponseModel(**row) for row in r]
 
     def set_name(self, submission_tag: str, sequence_tag: str, name: str) -> bool:
         query = (
