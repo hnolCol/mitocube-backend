@@ -134,7 +134,7 @@ def test_sequences_are_exported_to_config_and_fasta(archive_bytes):
     assert "sequences:" in config
     assert "tag: seq_abc123" in config
     assert "name: transgene GFP" in config
-    assert "sequence: MVSKGEEELSKGIEEF" in config
+    assert "MVSKGEEELSKGIEEF" not in config  # the sequence itself only lives in the fasta file
     assert fasta.startswith(">seq_abc123 transgene GFP\n")
     assert "MVSKGEEELSKGIEEF" in fasta
 
