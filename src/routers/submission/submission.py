@@ -33,7 +33,7 @@ from config.models.submissions.runs import RunListRequestPropsModel, RunListResp
 
 
 
-from services.users import get_user_from_token, is_user_at_least_curator, is_user_admin, is_creator_of_submission_or_curator, is_collaboration_manager_of_submission, is_curator_or_scoped_group_curator
+from services.users import get_user_from_token, is_user_at_least_curator, is_user_admin, is_creator_of_submission_or_curator, is_creator_of_submission_or_global_curator, is_collaboration_manager_of_submission, is_curator_or_scoped_group_curator
 from services.submission import check_submission_access
 
 
@@ -967,7 +967,7 @@ def get_submission_protocols(submission_tag: str, user: UserModel = Depends(get_
 def create_submission_runlist(
     submission_tag: str,
     runlist_props: RunListRequestPropsModel,
-    user: UserModel = Depends(is_creator_of_submission_or_curator)
+    user: UserModel = Depends(is_creator_of_submission_or_global_curator)
 , db : DatabaseABC = Depends(get_db)):
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
 

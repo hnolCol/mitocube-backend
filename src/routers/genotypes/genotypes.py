@@ -8,7 +8,7 @@ from config.models.user import UserModel
 from config.models.parameter import APIParamString
 from config.models.genotype import GenotypeModel, MinimalGenotypeModel, InsertGeneticApplicationModel, GeneModificationModel
 from config.models.conditions_applications import ConditionApplicationTreeModel
-from services.users import is_user_admin, get_user_from_token, is_user_at_least_curator, is_genotype_creator_or_curator_or_scoped_group_curator
+from services.users import is_user_admin, get_user_from_token, is_user_at_least_curator, is_genotype_creator_or_curator_or_scoped_group_curator, can_delete_genotype
 
 from services.random_generators import get_random_string
 
@@ -111,10 +111,10 @@ def get_genotype_text(genotype_tag: str, user: UserModel = Depends(get_user_from
 def get_genotype_by_query(search_string : str = None, 
                           user_tag : str = None, 
                           limit : int = None, 
-                          used_in_submission : bool = False,   
+                          used_in_submission : bool = False,
+                          own_group_first : bool = False,   
                           user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]:
-    """
-    Finds genotype tags that match the search string.
+    """Finds genotype tags that match the search string.
     Parameters
     ----------
     search_string : str, optional
@@ -125,8 +125,19 @@ def get_genotype_by_query(search_string : str = None,
         The maximum number of genotype tags to return., by default None
     used_in_submission : bool, optional
         If True, only genotypes that are actually attached to a submission (via a Sample) are returned., by default False
-    """
-    return db.genotypes.find(search_string=search_string, user_tag=user_tag, limit=limit, used_in_submission=used_in_submission)
+        own_group_first: if True, genotypes whose creator shares a research group with the current user come first """
+    tags = db.genotypes.find(
+        search_string=search_string,
+        user_tag=user_tag,
+        used_in_submission=used_in_submission,
+        limit=None if own_group_first else limit,
+    )
+    if own_group_first:
+        own = [tag for tag in tags if db.genotypes.shares_group_with_creator(user_tag=user.tag, tag=tag)]
+        own_set = set(own)
+        ordered = own + [tag for tag in tags if tag not in own_set]
+        return ordered[:limit] if limit is not None else ordered
+    return tags
 
 @router.get("/{genotype_tag}")
 def get_genotype_by_label(genotype_tag : str):
@@ -225,9 +236,11 @@ def get_ca_tree_for_genotype(genotype_tag : str, user : UserModel = Depends(get_
     return [transform_for_ui(db.condition_applications.get_tree(tag=ca_tag)[0], ca_id=get_random_string(4)) for ca_tag in ca_tags]
 
 @router.delete("/{genotype_tag}", response_model=bool)
-def delete_genotype(genotype_tag: str,  user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)) -> bool:
+def delete_genotype(genotype_tag: str,  user : UserModel = Depends(can_delete_genotype), db : DatabaseABC = Depends(get_db)) -> bool:
     """
-    Delete a genotype by its tag.
+    Delete a genotype by its tag. Admins can delete any genotype; group curators
+    only genotypes that are not connected to any samples and whose creator is a
+    member of one of their research groups.
     """
     # deleted = db.genotypes.delete(genotype_tag)
 
