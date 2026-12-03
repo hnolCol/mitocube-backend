@@ -20,6 +20,7 @@ class TokenResponse(BaseModel):
     token : str 
     verified : bool = False
     mfa_enabled : bool = False
+    reverify_email : bool = False
     role : UserRolesEnum = 0
     tag : Optional[str] = None
     firstname : Optional[str] = None

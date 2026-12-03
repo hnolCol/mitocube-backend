@@ -1,4 +1,4 @@
-from fastapi import Depends, status
+from fastapi import Depends, Request, status
 from fastapi.exceptions import HTTPException
 from fastapi.security import OAuth2PasswordBearer
 
@@ -128,8 +128,17 @@ def create_access_token(data: dict,
                     user_token_settings.jwt_key.get_secret_value(), 
                     algorithm=user_token_settings.jwt_algorithm)
 
-def get_decoded_token(token : str = Depends(oauth2_scheme)):
-    "Decodes token from HTTP request"
+def get_token_from_request(request : Request, token : str = Depends(oauth2_scheme)) -> str | None:
+    """Returns the bearer token from the Authorization header, falling back to
+    the HttpOnly access-token cookie when no header is present."""
+    if token:
+        return token
+    from services.auth_tokens import ACCESS_COOKIE_NAME
+    return request.cookies.get(ACCESS_COOKIE_NAME)
+
+
+def get_decoded_token(token : str = Depends(get_token_from_request)):
+    "Decodes token from HTTP request (Authorization header or access-token cookie)"
     return decode_token(token)
 
 def get_decoded_token_for_verification(token = Depends(oauth2_scheme_validate)):

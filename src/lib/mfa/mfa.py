@@ -30,6 +30,10 @@ class MFARuntime:
         self.login_attempts.create_index("expires_at", expireAfterSeconds=0)
         self.login_attempts.create_index("key", unique=True)
 
+        self.revoked_refresh_tokens = db["revoked_refresh_tokens"]
+        self.revoked_refresh_tokens.create_index("expires_at", expireAfterSeconds=0)
+        self.revoked_refresh_tokens.create_index("jti", unique=True)
+
     def health_check(self) -> bool:
         """Cheap connectivity probe for startup health checks."""
         if self.client is None:
@@ -85,6 +89,22 @@ class MFARuntime:
 
     def clear_challenge(self, user_tag: str) -> None:
         self.challenges.delete_one({"user_tag": user_tag})
+
+    # --- revoked refresh tokens (logout / rotation) ---
+    def revoke_refresh_token(self, jti: str, expires_at: datetime) -> None:
+        """Marks a refresh-token jti as revoked until its natural expiry.
+
+        The TTL index removes the entry once the token would have expired
+        anyway, so the collection stays small.
+        """
+        self.revoked_refresh_tokens.update_one(
+            {"jti": jti},
+            {"$set": {"expires_at": expires_at}},
+            upsert=True,
+        )
+
+    def is_refresh_token_revoked(self, jti: str) -> bool:
+        return self.revoked_refresh_tokens.find_one({"jti": jti}) is not None
 
     # --- login rate limiting (password step of /api/auth/token/) ---
     def register_login_failure(self, key: str) -> int:
