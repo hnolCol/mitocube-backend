@@ -14,7 +14,7 @@ from config.settings.email import get_email_settings
 from services.date import get_time_stamp
 from services.mail import send_email_in_background
 from services.random_generators import get_random_string
-from services.users import get_user_from_login, get_user_from_token, check_pending_mfa_token
+from services.users import get_user_from_login, get_user_from_token, check_pending_mfa_token, is_email_reverification_due
 from services.encryption import create_access_token, check_for_verification_code_in_token
 from config.exceptions.HTTPExceptions import verification_code_incorrect, user_blocked, mfa_locked_out
 from lib.mfa.mfa import mfa_runtime
@@ -65,10 +65,7 @@ def login_for_access_token(background_task : BackgroundTasks,
     # Periodically prove that the user still has access to their registered
     # email address: MFA-enabled users skip the emailed code by default, so
     # after the configured interval they are sent a fresh code at login.
-    reverify_email_due = False
-    if user.mfa_enabled and GENERAL_SETTINGS.email_reverification_interval_days > 0:
-        if user.email_verified_at is None or (get_time_stamp() - user.email_verified_at) > GENERAL_SETTINGS.email_reverification_interval_days * 86400000:
-            reverify_email_due = True
+    reverify_email_due = is_email_reverification_due(user, GENERAL_SETTINGS.email_reverification_interval_days)
 
 
     if not user.mfa_enabled or reverify_email_due:
@@ -98,7 +95,7 @@ def login_for_access_token(background_task : BackgroundTasks,
                             },
                         expires_delta=token_settings.expires_after_minutes)
     
-    return TokenResponse(success=True,token=jwt_token,verified=False, mfa_enabled  = user.mfa_enabled)
+    return TokenResponse(success=True,token=jwt_token,verified=False, mfa_enabled=user.mfa_enabled, reverify_email=reverify_email_due)
 
 
 
