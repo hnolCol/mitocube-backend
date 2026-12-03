@@ -153,7 +153,9 @@ docs/
 ├── README.md                    # This file - Documentation overview
 ├── PRODUCTION_SETUP.md          # Step-by-step production deployment
 ├── SECRET_MANAGEMENT.md         # Complete secret management guide
-└── DEPLOYMENT_CHECKLIST.md      # Complete deployment checklist
+├── DEPLOYMENT_CHECKLIST.md      # Complete deployment checklist
+├── modular-procedures.md        # Facility workflow modules and executions
+└── submission-sequences.md      # Additional submission sequences (tag, archive export, fake UniProt accessions)
 ```
 
 ---

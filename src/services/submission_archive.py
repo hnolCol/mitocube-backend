@@ -167,15 +167,22 @@ def build_sample_list_tsv(rows) -> str:
 
 def _fake_uniprot_accession(sequence) -> str:
     """Builds a deterministic fake UniProt-style accession (10 characters, the A0A
-    prefix of unreviewed entries) from the sequence tag, so the same sequence always
-    maps to the same identifier."""
+    prefix of unreviewed entries) from the sequence itself, not from the name:
+    the stored sequence tag is the SHA-256 hash of the normalized sequence, and the
+    accession is "A0A" + its first 6 hex characters + "1" as a fixed check digit.
+    The same sequence therefore always yields the same accession (across submissions,
+    exports and time), renaming does not change it, and two different sequences only
+    collide if their hashes share the first 6 hex characters (~1 : 16.8 million).
+    See docs/submission-sequences.md for details."""
     hex_part = sequence.tag.replace("seq_", "").upper()
     return "A0A" + hex_part[0:6].ljust(6, "0") + "1"
 
 
 def _uniprot_entry_name(sequence) -> str:
     """Builds a UniProt-style entry name from the sequence name (e.g. transgene GFP
-    -> TRANSGENE_GFP) or a generic one if the sequence has no name."""
+    -> TRANSGENE_GFP, sanitized to [A-Z0-9_], at most 20 characters) or a generic
+    one (USER_SEQUENCE) if the sequence has no name. Unlike the accession, the entry
+    name follows the name and is per-submission metadata on the HAS_SEQUENCE edge."""
     if not sequence.name:
         return "USER_SEQUENCE"
     cleaned = re.sub(r"[^A-Za-z0-9]+", "_", sequence.name).strip("_").upper()
@@ -185,8 +192,9 @@ def _uniprot_entry_name(sequence) -> str:
 def _sequence_as_fasta_lines(sequence) -> str:
     """Builds the FASTA lines of a single additional sequence: a UniProt format
     style header (e.g. >tr|A0A1B2C3D4F|TRANSGENE_GFP transgene GFP OS=unassigned OX=0 SV=1)
-    with a fake uniprot accession derived from the sequence tag, followed by the
-    sequence wrapped at 60 characters."""
+    with a fake uniprot accession derived from the sequence itself (SHA-256 of the
+    normalized sequence, see _fake_uniprot_accession and docs/submission-sequences.md),
+    followed by the sequence wrapped at 60 characters."""
     accession = _fake_uniprot_accession(sequence)
     entry_name = _uniprot_entry_name(sequence)
     description = sequence.name if sequence.name else entry_name
