@@ -25,7 +25,7 @@ class TestCookieSameSite:
         monkeypatch.setattr(auth_tokens.GENERAL_SETTINGS, "cookie_secure", True)
         r = Response()
         auth_tokens.set_auth_cookies(r, "A", "R")
-        headers = r.headers.get_list("set-cookie")
+        headers = r.headers.getlist("set-cookie")
         assert headers and all("SameSite=None" in h and "Secure" in h for h in headers)
 
     def test_samesite_lax_on_plain_http(self, monkeypatch):
@@ -34,5 +34,5 @@ class TestCookieSameSite:
         monkeypatch.setattr(auth_tokens.GENERAL_SETTINGS, "cookie_secure", False)
         r = Response()
         auth_tokens.set_auth_cookies(r, "A", "R")
-        headers = r.headers.get_list("set-cookie")
+        headers = r.headers.getlist("set-cookie")
         assert headers and all("SameSite=lax" in h and "Secure" not in h for h in headers)
