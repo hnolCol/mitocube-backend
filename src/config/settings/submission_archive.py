@@ -117,7 +117,8 @@ class SubmissionArchive(BaseSettings):
         "00_study": None,
         "01_samples": {
             "00_metadata": None,
-            "01_preparation": None
+            "01_preparation": None,
+            "02_runlists": None
         },
         "02_raw_data": None,
         "03_processed": None,
