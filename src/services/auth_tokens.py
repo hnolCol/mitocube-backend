@@ -33,10 +33,14 @@ token_settings = get_user_token_settings()
 
 
 def _cookie_kwargs(max_age_seconds: int) -> dict:
+    secure = GENERAL_SETTINGS.cookie_secure
     return {
         "httponly": True,
-        "secure": GENERAL_SETTINGS.cookie_secure,
-        "samesite": "lax",
+        "secure": secure,
+        # Safari/WebKit can drop SameSite=Lax cookies on XHR responses even
+        # first-party over https, while Chrome accepts them. SameSite=None
+        # requires Secure, so use it only on https; on plain http dev use Lax.
+        "samesite": "none" if secure else "lax",
         "path": "/",
         "max_age": max_age_seconds,
     }
