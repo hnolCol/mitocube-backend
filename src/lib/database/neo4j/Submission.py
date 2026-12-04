@@ -1602,6 +1602,16 @@ class Neo4JSubmissions(SubmissionsABC):
         )
         self._driver.execute_query(query, routing_="w", tag=submission_tag)
 
+    @staticmethod
+    def _run_from_db(run: dict) -> AnalyticRunModel:
+        d = dict(run)
+        sample_tags = d.pop("sample_tags", None) or []
+        return AnalyticRunModel(
+            **{**d, "name": d.get("text") or d.get("name"),
+               "sample_tag": ", ".join(sample_tags) if sample_tags else None},
+            aggregated_samples=[]
+        )
+
     def get_runlist(self, submission_tag: str, rl_tag: str) -> Optional[RunListModel]: 
         self.transform_legacy_runlist_properties(submission_tag)
         query = (
@@ -1611,7 +1621,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], sample_tags : [(r)-[:MEASURES]->(s:Sample) | s.tag], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
         )
         r = self._driver.execute_query(query, tag=submission_tag, rl_tag=rl_tag, result_transformer_=Result.data)
@@ -1619,7 +1629,7 @@ class Neo4JSubmissions(SubmissionsABC):
             return None
         row = r[0]
         runs = sorted(
-            [AnalyticRunModel(**{**dict(run), "name": run.get("text") or run.get("name")}, aggregated_samples=[]) for run in row["runs"]],
+            [self._run_from_db(run) for run in row["runs"]],
             key=lambda x: x.measurement_index
         )
         return RunListModel(**row["rl"], runs=runs)
@@ -1633,7 +1643,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], sample_tags : [(r)-[:MEASURES]->(s:Sample) | s.tag], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
             "ORDER BY rl.created_at DESC "
         )
@@ -1641,7 +1651,7 @@ class Neo4JSubmissions(SubmissionsABC):
         runlists = []
         for row in r:
             runs = sorted(
-                [AnalyticRunModel(**{**dict(run), "name": run.get("text") or run.get("name")}, aggregated_samples=[]) for run in row["runs"]],
+                [self._run_from_db(run) for run in row["runs"]],
                 key=lambda x: x.measurement_index
             )
             runlists.append(RunListModel(**row["rl"], runs=runs))
