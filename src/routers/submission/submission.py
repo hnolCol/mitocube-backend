@@ -1010,6 +1010,12 @@ def create_submission_runlist(
     rl_tag = db.submissions.insert_runlist(submission_tag=submission_tag, runlist=runlist, user_tag=user.tag)
     runlist.tag = rl_tag  
 
+    # read the runlist back from the database so that the response contains the
+    # replicate of the measured sample and the plate links, not only the in-memory runlist
+    db_runlist = db.submissions.get_runlist(submission_tag=submission_tag, rl_tag=rl_tag)
+    if db_runlist is not None:
+        runlist = db_runlist
+
     return RunListResponseModel(
         **runlist.model_dump(),
         user_email=user.email,

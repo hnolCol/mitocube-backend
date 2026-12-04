@@ -1480,7 +1480,7 @@ class Neo4JSubmissions(SubmissionsABC):
                 "WITH DISTINCT rl "
                 "UNWIND $runs AS run "
                 "CREATE (r:Run {tag: randomUUID(), text: run.name, "
-                "   index: run.index, measurement_index: run.measurement_index, "
+                "   measurement_index: run.measurement_index, "
                 "   plate_index: run.plate_index, row_index: run.row_index, "
                 "   column_index: run.column_index, position: run.position, "
                 "   sample_index: run.sample_index, fraction_index: run.fraction_index}) "
@@ -1516,7 +1516,7 @@ class Neo4JSubmissions(SubmissionsABC):
                 "WITH rl "
                 "UNWIND $runs AS run "
                 "CREATE (r:Run {tag: randomUUID(), text: run.name, "
-                "   index: run.index, measurement_index: run.measurement_index, "
+                "   measurement_index: run.measurement_index, "
                 "   plate_index: run.plate_index, row_index: run.row_index, "
                 "   column_index: run.column_index, position: run.position, "
                 "   sample_index: run.sample_index, fraction_index: run.fraction_index}) "
@@ -1547,7 +1547,7 @@ class Neo4JSubmissions(SubmissionsABC):
         if plate_links:
             query_plates = (
                 "UNWIND $links AS link "
-                "MATCH (:RunList {tag: $rl_tag})-[:HAS_RUN]->(r:Run {index: link.index}) "
+                "MATCH (:RunList {tag: $rl_tag})-[:HAS_RUN]->(r:Run {measurement_index: link.index}) "
                 "MATCH (p:Plate {tag: link.plate_tag}) "
                 "MERGE (r)-[o:ON_PLATE]->(p) "
                 "SET o.row_index = link.row_index, o.column_index = link.column_index, "
@@ -1573,7 +1573,7 @@ class Neo4JSubmissions(SubmissionsABC):
         if pooled_runs:
             query_pooled = (
                 "MATCH (submission:Submission {tag: $submission_tag})-[:HAS_RUNLIST]->(rl:RunList {tag: $rl_tag}) "
-                "MATCH (rl)-[:HAS_RUN]->(r:Run {index: $run_index}) "
+                "MATCH (rl)-[:HAS_RUN]->(r:Run {measurement_index: $run_index}) "
                 "UNWIND $sample_indices AS sample_index "
                 "MATCH (submission)-[:HAS_SAMPLE]->(s:Sample {sample_index: sample_index}) "
                 "MERGE (r)-[:MEASURES]->(s) "
@@ -1583,7 +1583,7 @@ class Neo4JSubmissions(SubmissionsABC):
                     query_pooled, routing_="w",
                     submission_tag=submission_tag,
                     rl_tag=rl_tag,
-                    run_index=run.index,
+                    run_index=run.measurement_index,
                     sample_indices=run.aggregated_samples
                 )
 
