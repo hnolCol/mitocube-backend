@@ -5,7 +5,7 @@ from scipy.stats import fisher_exact
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 
-from config.models.annotations.annotations import ( AnnotationGroupsInsertModel, AnnotationGroupsModel, AnnotationsModel, AnnotationShiftRequestModel )
+from config.models.annotations.annotations import ( AnnotationGroupsInsertModel, AnnotationGroupsModel, AnnotationsModel, AnnotationEnrichmentRequestModel, AnnotationShiftRequestModel )
 from lib.database.neo4j.Annotations import ( Neo4JAnnotationGroups,  Neo4JAnnotations)
 
 from config.models.user import UserModel
@@ -295,15 +295,9 @@ def _filter_annotations_by_search_string(df: pd.DataFrame, search_string: Option
     return df
 
 
-@router.get("/analysis/enrichment", response_model=List[Dict])
+@router.post("/analysis/enrichment", response_model=List[Dict])
 def annotation_enrichment_analysis(
-    target_proteins: str = Query(..., description="Semicolon-separated protein tags defining the target list to test for enrichment."),
-    submission_tags: Optional[str] = Query(None, description="Semicolon-separated submission tags. The background universe is the union of the proteins quantified in these submissions. The user needs access to all of them."),
-    proteome_tag: Optional[str] = Query(None, description="Proteome tag. The background universe is all proteins of this proteome. Provide either submission_tags or proteome_tag, not both."),
-    group_tag: Optional[str] = Query(None, description="Restrict the tested annotations to this annotation group."),
-    search_string: Optional[str] = Query(None, description="Only test annotations whose text or tag contains this string (case-insensitive)."),
-    min_overlap: int = Query(1, ge=1, description="Minimum number of target proteins annotated for an annotation to be tested."),
-    limit: Optional[int] = Query(None, ge=1, description="Maximum number of results (after sorting by p-value)."),
+    request: AnnotationEnrichmentRequestModel,
     user: UserModel = Depends(get_user_from_token),
     db: DatabaseABC = Depends(get_db),
 ) -> List[Dict]:
@@ -315,13 +309,15 @@ def annotation_enrichment_analysis(
     with Benjamini-Hochberg FDR. The universe is either the union of the
     proteins quantified in the given submissions (submission-wide volcano
     plots) or all proteins of a proteome (cross-submission comparisons of the
-    same proteome).
+    same proteome). POST because the target protein list can be long and would
+    exceed the URL length limit of a GET request.
     """
-    target = APIParamString(param=target_proteins).param or []
+    target = request.target_proteins or []
     if len(target) == 0:
         raise HTTPException(status_code=400, detail="No target proteins provided.")
 
-    universe = _resolve_universe(db=db, user=user, submission_tags=submission_tags, proteome_tag=proteome_tag)
+    submission_tags = ";".join(request.submission_tags) if request.submission_tags else None
+    universe = _resolve_universe(db=db, user=user, submission_tags=submission_tags, proteome_tag=request.proteome_tag)
 
     universe_set = set(universe)
     target_in_universe = [t for t in dict.fromkeys(target) if t in universe_set]
@@ -331,22 +327,22 @@ def annotation_enrichment_analysis(
     overlap_counts = db.annotations.get_annotation_overlap_counts(
         universe_proteins=universe,
         target_proteins=target_in_universe,
-        group_tag=group_tag,
-        min_target_count=min_overlap,
+        group_tag=request.group_tag,
+        min_target_count=request.min_overlap,
     )
 
-    overlap_counts = _filter_annotations_by_search_string(overlap_counts, search_string)
+    overlap_counts = _filter_annotations_by_search_string(overlap_counts, request.search_string)
 
     cache_key = db_cache_runtime.make_cache_key(
         key_data={
             "kind": "enrichment",
             "user_tag": user.tag,
-            "submission_tags": submission_tags,
-            "proteome_tag": proteome_tag,
-            "group_tag": group_tag,
-            "search_string": search_string,
-            "min_overlap": min_overlap,
-            "limit": limit,
+            "submission_tags": request.submission_tags,
+            "proteome_tag": request.proteome_tag,
+            "group_tag": request.group_tag,
+            "search_string": request.search_string,
+            "min_overlap": request.min_overlap,
+            "limit": request.limit,
             "universe_size": len(universe),
             "target_size": len(target_in_universe),
         },
@@ -359,9 +355,9 @@ def annotation_enrichment_analysis(
                 overlap_counts=overlap_counts,
                 target_size=len(target_in_universe),
                 universe_size=len(universe),
-                min_overlap=min_overlap,
+                min_overlap=request.min_overlap,
             ),
-            limit=limit,
+            limit=request.limit,
         ),
         cache_time=ANNOTATION_ANALYSIS_CACHE_TIME,
     )
