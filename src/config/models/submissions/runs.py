@@ -65,6 +65,8 @@ class AnalyticRunModel(BaseModel):
     use fraction and/or pooling.
     """
     name : str
+    tag : str = Field(default_factory=get_random_string)
+    sample_tag : Optional[str] = None
     # label : str = Field(...,default_factory=lambda : get_random_string(n=3))
     measured_at : Optional[float] = None #timestamp 
     #index : int  #order prior scramble

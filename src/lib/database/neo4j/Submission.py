@@ -1458,6 +1458,9 @@ class Neo4JSubmissions(SubmissionsABC):
 
     def insert_runlist(self, submission_tag: str, runlist: RunListModel, user_tag: str) -> bool:
         rl_tag = get_random_string(N=10)
+        # deterministic run tags so that the linking queries below can match the exact Run node
+        run_tag = lambda run: f"{rl_tag}-{run.measurement_index}"
+        runs_payload = [{**r.model_dump(), "tag": run_tag(r)} for r in runlist.runs]
         
         # Build the Cypher query based on whether an instrument relationship should be created or not
         if runlist.instruments:
@@ -1479,7 +1482,7 @@ class Neo4JSubmissions(SubmissionsABC):
                 "MERGE (rl)-[:MEASURED_BY]->(inst) "
                 "WITH DISTINCT rl "
                 "UNWIND $runs AS run "
-                "CREATE (r:Run {tag: randomUUID(), text: run.name, "
+                "CREATE (r:Run {tag: run.tag, text: run.name, "
                 "   measurement_index: run.measurement_index, "
                 "   plate_index: run.plate_index, row_index: run.row_index, "
                 "   column_index: run.column_index, position: run.position, "
@@ -1498,7 +1501,7 @@ class Neo4JSubmissions(SubmissionsABC):
                 "fractionated": runlist.fractionated,
                 "n_fractions": runlist.n_fractions,
                 "aggregated_on": runlist.aggregated_on,
-                "runs": [r.model_dump() for r in runlist.runs]
+                "runs": runs_payload
             }
         else:
             # Query WITHOUT instrument relationship
@@ -1515,7 +1518,7 @@ class Neo4JSubmissions(SubmissionsABC):
                 "MERGE (u)-[:CREATED]->(rl) "
                 "WITH rl "
                 "UNWIND $runs AS run "
-                "CREATE (r:Run {tag: randomUUID(), text: run.name, "
+                "CREATE (r:Run {tag: run.tag, text: run.name, "
                 "   measurement_index: run.measurement_index, "
                 "   plate_index: run.plate_index, row_index: run.row_index, "
                 "   column_index: run.column_index, position: run.position, "
@@ -1533,21 +1536,21 @@ class Neo4JSubmissions(SubmissionsABC):
                 "fractionated": runlist.fractionated,
                 "n_fractions": runlist.n_fractions,
                 "aggregated_on": runlist.aggregated_on,
-                "runs": [r.model_dump() for r in runlist.runs]
+                "runs": runs_payload
             }
         
         self._driver.execute_query(query, routing_="w", **params)
 
         # Link runs to their physical plate, the well position is stored on the relationship
         plate_links = [
-            {"index": r.measurement_index, "plate_tag": r.plate_tag, "row_index": r.row_index,
+            {"run_tag": run_tag(r), "plate_tag": r.plate_tag, "row_index": r.row_index,
              "column_index": r.column_index, "position": r.position}
             for r in runlist.runs if r.plate_tag is not None
         ]
         if plate_links:
             query_plates = (
                 "UNWIND $links AS link "
-                "MATCH (:RunList {tag: $rl_tag})-[:HAS_RUN]->(r:Run {measurement_index: link.index}) "
+                "MATCH (:RunList {tag: $rl_tag})-[:HAS_RUN]->(r:Run {tag: link.run_tag}) "
                 "MATCH (p:Plate {tag: link.plate_tag}) "
                 "MERGE (r)-[o:ON_PLATE]->(p) "
                 "SET o.row_index = link.row_index, o.column_index = link.column_index, "
@@ -1573,7 +1576,7 @@ class Neo4JSubmissions(SubmissionsABC):
         if pooled_runs:
             query_pooled = (
                 "MATCH (submission:Submission {tag: $submission_tag})-[:HAS_RUNLIST]->(rl:RunList {tag: $rl_tag}) "
-                "MATCH (rl)-[:HAS_RUN]->(r:Run {measurement_index: $run_index}) "
+                "MATCH (rl)-[:HAS_RUN]->(r:Run {tag: $run_tag}) "
                 "UNWIND $sample_indices AS sample_index "
                 "MATCH (submission)-[:HAS_SAMPLE]->(s:Sample {sample_index: sample_index}) "
                 "MERGE (r)-[:MEASURES]->(s) "
@@ -1583,7 +1586,7 @@ class Neo4JSubmissions(SubmissionsABC):
                     query_pooled, routing_="w",
                     submission_tag=submission_tag,
                     rl_tag=rl_tag,
-                    run_index=run.measurement_index,
+                    run_tag=run_tag(run),
                     sample_indices=run.aggregated_samples
                 )
 
@@ -1599,6 +1602,16 @@ class Neo4JSubmissions(SubmissionsABC):
         )
         self._driver.execute_query(query, routing_="w", tag=submission_tag)
 
+    @staticmethod
+    def _run_from_db(run: dict) -> AnalyticRunModel:
+        d = dict(run)
+        sample_tags = d.pop("sample_tags", None) or []
+        return AnalyticRunModel(
+            **{**d, "name": d.get("text") or d.get("name"),
+               "sample_tag": ", ".join(sample_tags) if sample_tags else None},
+            aggregated_samples=[]
+        )
+
     def get_runlist(self, submission_tag: str, rl_tag: str) -> Optional[RunListModel]: 
         self.transform_legacy_runlist_properties(submission_tag)
         query = (
@@ -1608,7 +1621,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], sample_tags : [(r)-[:MEASURES]->(s:Sample) | s.tag], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
         )
         r = self._driver.execute_query(query, tag=submission_tag, rl_tag=rl_tag, result_transformer_=Result.data)
@@ -1616,7 +1629,7 @@ class Neo4JSubmissions(SubmissionsABC):
             return None
         row = r[0]
         runs = sorted(
-            [AnalyticRunModel(**{**dict(run), "name": run.get("text") or run.get("name")}, aggregated_samples=[]) for run in row["runs"]],
+            [self._run_from_db(run) for run in row["runs"]],
             key=lambda x: x.measurement_index
         )
         return RunListModel(**row["rl"], runs=runs)
@@ -1630,7 +1643,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], sample_tags : [(r)-[:MEASURES]->(s:Sample) | s.tag], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
             "ORDER BY rl.created_at DESC "
         )
@@ -1638,7 +1651,7 @@ class Neo4JSubmissions(SubmissionsABC):
         runlists = []
         for row in r:
             runs = sorted(
-                [AnalyticRunModel(**{**dict(run), "name": run.get("text") or run.get("name")}, aggregated_samples=[]) for run in row["runs"]],
+                [self._run_from_db(run) for run in row["runs"]],
                 key=lambda x: x.measurement_index
             )
             runlists.append(RunListModel(**row["rl"], runs=runs))
