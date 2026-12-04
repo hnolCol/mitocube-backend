@@ -70,6 +70,7 @@ class AnalyticRunModel(BaseModel):
     #index : int  #order prior scramble
     measurement_index : int #Measurement index if not scrambled, equals index
     plate_index : int #
+    replicate : Optional[int]=None
     column_index : int # the index of column in the plate (e.g. integer)
     row_index : int # the index of rows in the plate (e.g. integer)
     position : str # the label of the position

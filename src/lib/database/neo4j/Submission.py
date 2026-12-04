@@ -1540,7 +1540,7 @@ class Neo4JSubmissions(SubmissionsABC):
 
         # Link runs to their physical plate, the well position is stored on the relationship
         plate_links = [
-            {"index": r.index, "plate_tag": r.plate_tag, "row_index": r.row_index,
+            {"index": r.measurement_index, "plate_tag": r.plate_tag, "row_index": r.row_index,
              "column_index": r.column_index, "position": r.position}
             for r in runlist.runs if r.plate_tag is not None
         ]
@@ -1608,7 +1608,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
         )
         r = self._driver.execute_query(query, tag=submission_tag, rl_tag=rl_tag, result_transformer_=Result.data)

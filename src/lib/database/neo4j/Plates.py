@@ -66,6 +66,7 @@ class Neo4JPlates(PlatesABC):
     (:User)-[:CREATED]->(:Plate {rows, columns, ...})
     (:Plate)-[:HAS_APPLICATION]->(:ConditionApplication)   # one per selected attribute of the storage group
     (:Run)-[:ON_PLATE {row_index, column_index, position}]->(:Plate)
+    (:Run)-[:MEASURES]->(:Sample)
     """
 
     _PLATE_RETURN = (
@@ -400,6 +401,7 @@ class Neo4JPlates(PlatesABC):
         "MATCH (p:Plate {tag : $tag}) "
         "OPTIONAL MATCH (p)<-[o:ON_PLATE]-(r:Run)<-[:HAS_RUN]-(rl:RunList)<-[:HAS_RUNLIST]-(s:Submission) "
         "OPTIONAL MATCH (u:User)-[:CREATED]->(s) "
+        
         "RETURN p.tag AS plate_tag, p.rows AS rows, p.columns AS columns, "
         "   collect(DISTINCT {row_index: o.row_index, column_index: o.column_index, position: o.position, "
         "       submission_tag: s.tag, runlist_tag: rl.tag, run_name: r.text, measured_at: rl.created_at}) AS used, "
