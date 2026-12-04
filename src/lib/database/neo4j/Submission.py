@@ -1608,7 +1608,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
         )
         r = self._driver.execute_query(query, tag=submission_tag, rl_tag=rl_tag, result_transformer_=Result.data)
@@ -1630,7 +1630,7 @@ class Neo4JSubmissions(SubmissionsABC):
             "RETURN rl{.*, user_tag: u.tag, "
             "   instruments: [(rl)-[:MEASURED_BY]->(i:Trait) | {tag: i.tag, text: i.text}], "
             "   submission_tag: coalesce(rl.submission_tag, rl.dataset_label, $tag)} as rl, "
-            "   collect(r{.*, position: coalesce(r.position, ''), plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
+            "   collect(r{.*, position: coalesce(r.position, ''), replicate : [(r)-[:MEASURES]->(s:Sample) | s.replicate][0], plate_tag: [(r)-[:ON_PLATE]->(p:Plate) | p.tag][0], "
             "             plate_name: [(r)-[:ON_PLATE]->(p:Plate) | p.name][0]}) as runs "
             "ORDER BY rl.created_at DESC "
         )
