@@ -34,6 +34,10 @@ def get_processing_states(user: UserModel = Depends(get_user_from_token)) -> Dic
 def get_sample_processing_state(sample_tag: str, user: UserModel = Depends(get_user_from_token), db: DatabaseABC = Depends(get_db)) -> int:
     if not db.samples.exists(tag=sample_tag):
         raise HTTPException(status_code=404, detail=f"No sample found for tag {sample_tag}")
+    submission_tag = db.sample_processing_states.get_submission_tag(sample_tag=sample_tag)
+    if submission_tag is None:
+        raise HTTPException(status_code=404, detail=f"No submission found for sample {sample_tag}")
+    check_submission_access(submission_tag=submission_tag, user=user, db=db)
     state = db.sample_processing_states.get_state(sample_tag=sample_tag)
     if state is None:
         raise HTTPException(status_code=404, detail="The sample has no processing state yet.")
@@ -44,6 +48,10 @@ def get_sample_processing_state(sample_tag: str, user: UserModel = Depends(get_u
 def get_sample_processing_state_history(sample_tag: str, user: UserModel = Depends(get_user_from_token), db: DatabaseABC = Depends(get_db)) -> List[Dict]:
     if not db.samples.exists(tag=sample_tag):
         raise HTTPException(status_code=404, detail=f"No sample found for tag {sample_tag}")
+    submission_tag = db.sample_processing_states.get_submission_tag(sample_tag=sample_tag)
+    if submission_tag is None:
+        raise HTTPException(status_code=404, detail=f"No submission found for sample {sample_tag}")
+    check_submission_access(submission_tag=submission_tag, user=user, db=db)
     return db.sample_processing_states.get_state_history(sample_tag=sample_tag)
 
 
@@ -124,7 +132,7 @@ def get_sample_processing_state_flows(user: UserModel = Depends(is_user_at_least
     arrival_links = [{"from_state_tag": None, "to_state_tag": to_state_tag, "samples": count,
                       "median_days": None, "min_days": None, "max_days": None}
                      for to_state_tag, count in sorted(arrivals.items())]
-    return {"generated_at": datetime.now(timezone.utc).timestamp() * 1000,
+    return {"created_at": datetime.now(timezone.utc).timestamp() * 1000,
             "links": links + arrival_links}
 
 
@@ -139,7 +147,7 @@ def get_sample_processing_state_heartbeat(days: int = 180, user: UserModel = Dep
     days = min(max(days, 1), 3650)
     samples = db.sample_processing_states.get_heartbeat()
     heartbeat_states = [int(state) for state in SampleProcessingStatesEnums]
-    generated_at = datetime.now(timezone.utc).timestamp() * 1000
+    created_at = datetime.now(timezone.utc).timestamp() * 1000
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     cumulative = []
     for day_offset in range(days, -1, -1):
@@ -159,6 +167,6 @@ def get_sample_processing_state_heartbeat(days: int = 180, user: UserModel = Dep
                 counts[str(state_at_day)] += 1
         cumulative.append({"date": day.strftime("%Y-%m-%d"), "counts": counts})
     return {"total_samples": len(samples),
-            "generated_at": generated_at,
+            "created_at": created_at,
             "samples": samples,
             "cumulative": cumulative}

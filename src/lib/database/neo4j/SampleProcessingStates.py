@@ -13,6 +13,16 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
     def __init__(self, driver: Driver) -> None:
         self._driver = driver
 
+    def get_submission_tag(self, sample_tag: str) -> Optional[str]:
+        """Returns the tag of the submission the sample belongs to or None if
+        the sample does not exist."""
+        query = (
+            "MATCH (submission:Submission)-[:HAS_SAMPLE]->(sample:Sample {tag : $sample_tag}) "
+            "RETURN submission.tag AS submission_tag"
+        )
+        r = self._driver.execute_query(query, routing_="r", sample_tag=sample_tag, result_transformer_=Result.value)
+        return r[0] if len(r) > 0 else None
+
     def set_state(self, sample_tags: List[str], state: SampleProcessingStatesEnums, user_tag: str = None) -> List[str]:
         """Sets the processing state for a list of samples in bulk (e.g. a whole
         plate or all selected samples of a submission). Returns the tags of the
@@ -101,6 +111,7 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
             match_clause +
             "OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
             "WHERE r.created_at IS NOT NULL "
+            "WITH sample, state, r ORDER BY r.created_at ASC, state.tag ASC "
             "WITH sample, [rel IN collect({state_tag : state.tag, at : r.created_at}) WHERE rel.state_tag IS NOT NULL] AS states "
             "UNWIND range(0, size(states) - 1) AS i "
             "WITH sample, states, states[i] AS current, "

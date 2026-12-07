@@ -408,7 +408,7 @@ def get_submission_heartbeat(
         heartbeat_states = [int(state) for state in [
             SubmissionStatesEnums.SUBMITTED, SubmissionStatesEnums.PROCESSED,
             SubmissionStatesEnums.MEASURING, SubmissionStatesEnums.ANALYSIS, SubmissionStatesEnums.DONE]]
-        generated_at = datetime.now(timezone.utc).timestamp() * 1000
+        created_at = datetime.now(timezone.utc).timestamp() * 1000
         today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         cumulative = []
         for day_offset in range(days, -1, -1):
@@ -434,7 +434,7 @@ def get_submission_heartbeat(
         # return plain dicts: the Mongo-backed runtime cache cannot encode pydantic models
         return HeartbeatResponseModel(
             total_submissions=len(submissions),
-            generated_at=generated_at,
+            created_at=created_at,
             submissions=[HeartbeatSubmissionModel(
                 submission_tag=submission["submission_tag"],
                 created_at=submission["created_at"],

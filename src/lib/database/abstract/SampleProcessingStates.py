@@ -13,6 +13,11 @@ class SampleProcessingStatesABC(ABC):
     any time (e.g. a re-digest sets a sample back to DIGESTED)."""
 
     @abstractmethod
+    def get_submission_tag(self, sample_tag: str) -> Optional[str]:
+        """Returns the tag of the submission the sample belongs to or None if
+        the sample does not exist."""
+
+    @abstractmethod
     def set_state(self, sample_tags: List[str], state: SampleProcessingStatesEnums, user_tag: str = None) -> List[str]:
         """Sets the processing state for a list of samples in bulk (e.g. a whole
         plate or all selected samples of a submission). Returns the tags of the
