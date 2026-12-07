@@ -44,6 +44,6 @@ class HeartbeatCumulativeModel(BaseModel):
 
 class HeartbeatResponseModel(BaseModel):
     total_submissions : int
-    generated_at : float
+    created_at : float
     submissions : List[HeartbeatSubmissionModel]
     cumulative : List[HeartbeatCumulativeModel]
