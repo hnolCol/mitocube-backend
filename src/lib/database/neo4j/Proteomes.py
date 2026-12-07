@@ -5,6 +5,7 @@ import pandas as pd
 import numpy as np 
 from lib.database.abstract.Proteomes import ProteomesABC
 from config.settings.proteomes.annotations import UniprotAnnotationSettings
+from config.settings.proteomes.control_proteomes import get_control_proteome_settings
 
 from lib.database.abstract.Features import FeaturesABC
 from services.annotations.uniprot import download_proteome_annotations
@@ -472,3 +473,101 @@ class Neo4JProteomes(ProteomesABC):
                                    routing_="w",
                                    database_="neo4j")
         
+
+    def is_custom(self, tag : str) -> bool:
+        """Checks if the given proteome is a custom proteome (e.g. the control proteome).
+        Custom proteomes can be extended by manually inserted protein entries.
+        Non-custom proteomes (e.g. Uniprot reference proteomes) must not be modified manually.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the proteome.
+
+        Returns
+        -------
+        bool
+            Indicates if the proteome is a custom proteome.
+        """
+        if not self.exists(tag=tag):
+            return False
+        if tag in get_control_proteome_settings().custom_proteome_tags:
+            return True
+        query = (
+            "MATCH (proteome:Proteome {tag : $tag}) "
+            "RETURN proteome.is_custom "
+        )
+        r = self._driver.execute_query(query_=query, routing_="r", result_transformer_=Result.value, tag=tag)
+        return r[0] if len(r) > 0 and r[0] is not None else False
+
+    def insert_custom_protein(self, proteome_tag : str, tag : str, gene_name : str, protein_name : str, sequence : str|None = None, user_tag : str = None) -> bool:
+        """Inserts a manually defined protein entry (e.g. an artificial antibody)
+        into a custom proteome (e.g. the control proteome). If a sequence is given,
+        the sequence information is added as well. Entries belonging to non-custom
+        (e.g. Uniprot) proteomes are not modified.
+
+        Parameters
+        ----------
+        proteome_tag : str
+            The tag of the custom proteome.
+        tag : str
+            The tag of the protein entry.
+        gene_name : str
+            The gene name of the protein.
+        protein_name : str
+            The protein name of the protein.
+        sequence : str, optional
+            The amino acid sequence, by default None
+        user_tag : str, optional
+            The tag of the user that inserted the protein, by default None
+
+        Returns
+        -------
+        bool
+            Indicates if the insertion was successful.
+        """
+        if not self.exists(tag=proteome_tag):
+            raise ValueError(f"Proteome with tag {proteome_tag} does not exist.")
+        if not self.is_custom(tag=proteome_tag):
+            raise ValueError(f"Proteome with tag {proteome_tag} is not a custom proteome. Only custom proteomes (e.g. the control proteome) can be extended with manual protein entries.")
+        
+        existing_proteome_tag = self.get_proteome_by_protein_tag(protein_tag=tag)
+        if existing_proteome_tag is not None and not self.is_custom(tag=existing_proteome_tag):
+            raise ValueError(f"Protein with tag {tag} already exists in the proteome {existing_proteome_tag} which is not a custom proteome. Uniprot proteomes must not be modified.")
+        
+        query = (
+            "MERGE (protein:Protein {tag : $tag}) "
+            "ON CREATE SET "
+            "    protein.created_at = timestamp(), "
+            "    protein.viewed = 0 "
+            "SET "
+            "    protein.gene_name = $gene_name, "
+            "    protein.gene_names = $gene_name, "
+            "    protein.protein_name = $protein_name, "
+            "    protein.reviewed = true, "
+            "    protein.custom = true, "
+            "    protein.proteome_tag = $proteome_tag, "
+            "    protein.aa_length = CASE WHEN $sequence IS NULL THEN protein.aa_length ELSE size($sequence) END, "
+            "    protein.modified_at = timestamp(), "
+            "    protein.s = toLower($gene_name)+' '+toLower($tag)+' '+toLower($protein_name) "
+            "WITH protein "
+            "MATCH (proteome:Proteome {tag : $proteome_tag}) "
+            "MERGE (protein)-[:IN_PROTEOME]->(proteome) "
+            "SET proteome.modified_at = timestamp() "
+            "WITH protein "
+            "WHERE $sequence IS NOT NULL "
+            "MERGE (s:Sequence {content : $sequence, version : 1}) "
+            "MERGE (protein)-[:HAS_SEQUENCE]->(s) "
+        )
+        try:
+            self._driver.execute_query(query_=query, routing_="w", database_="neo4j",
+                                        tag=tag,
+                                        gene_name=gene_name,
+                                        protein_name=protein_name,
+                                        sequence=sequence,
+                                        proteome_tag=proteome_tag,
+                                        user_tag=user_tag)
+            return True
+        except Exception as e:
+            print(e)
+            return False
