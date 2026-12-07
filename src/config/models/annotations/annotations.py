@@ -69,6 +69,26 @@ class AnnotationsModel(BaseModel):
         from_attributes = True
 
 
+class AnnotationEnrichmentRequestModel(BaseModel):
+    """
+    Request model for the annotation enrichment analysis.
+
+    ``target_proteins`` is the list of protein tags to test for enrichment.
+    The background universe is defined by ``submission_tags`` (union of the
+    proteins quantified in these submissions) or ``proteome_tag`` (all
+    proteins of the proteome) - exactly one of them must be provided.
+    Sent as a POST body because long target lists exceed the URL length limit.
+    """
+
+    target_proteins: List[str]
+    submission_tags: Optional[List[str]] = None
+    proteome_tag: Optional[str] = None
+    group_tag: Optional[str] = None
+    search_string: Optional[str] = None
+    min_overlap: int = 1
+    limit: Optional[int] = None
+
+
 class AnnotationShiftRequestModel(BaseModel):
     """
     Request model for the 1D shift analysis (systematic shifted annotations).
