@@ -37,7 +37,7 @@ class Neo4JProteomes(ProteomesABC):
         query = (
             "MERGE (proteome:Proteome:Trait {tag : $proteome_tag}) "
             "ON CREATE "
-            "SET proteome.created_at = timestamp(), proteome.active = true "
+            "SET proteome.created_at = timestamp(), proteome.active = true, proteome.is_custom = false "
             "ON MATCH "
             "SET proteome.modified_at = timestamp() "
             "WITH proteome "
@@ -499,7 +499,7 @@ class Neo4JProteomes(ProteomesABC):
             return True
         query = (
             "MATCH (proteome:Proteome {tag : $tag}) "
-            "RETURN proteome.is_custom "
+            "RETURN coalesce(proteome.is_custom, false) "
         )
         r = self._driver.execute_query(query_=query, routing_="r", result_transformer_=Result.value, tag=tag)
         return r[0] if len(r) > 0 and r[0] is not None else False

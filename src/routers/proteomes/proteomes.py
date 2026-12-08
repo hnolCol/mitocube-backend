@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
-from lib.database.Database import get_db
+from lib.database.Database import get_db, Database
 from lib.database.abstract.Database import DatabaseABC
 from typing import Dict, List, Literal
+from fastapi.concurrency import run_in_threadpool
 from services.users import is_user_admin, is_user_at_least_curator, get_user_from_token
-from services.mail import send_email_in_background
+from services.mail import async_send_email
 
 
 
@@ -96,6 +97,13 @@ def get_proteome_is_custom(proteome_tag : str, user : UserModel = Depends(get_us
         raise HTTPException(status_code=404, detail="Proteome not found.")
     return db.proteomes.is_custom(tag=proteome_tag)
 
+@router.get("/{proteome_tag}/is_reviewed", response_model=bool)
+def get_proteome_is_reviewed(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
+    "Returns if the proteome was imported with reviewed entries only. Used as the default for the reviewed setting when updating the proteome."
+    if not db.proteomes.exists(tag=proteome_tag):
+        raise HTTPException(status_code=404, detail="Proteome not found.")
+    return db.proteomes.is_reviewed(tag=proteome_tag)
+
 @router.get("/{proteome_tag}")
 def get_proteome_by_tag(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:
     "Returns the proteome information for the given proteome tag."
@@ -149,29 +157,41 @@ def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag:
     user : UserModel, optional
         The user that added the proteome to the database, by default Depends(is_user_admin)
     """
+    proteome_tags = APIParamString(param=proteome_tag).param
+    if proteome_tags is None:
+        raise HTTPException(status_code=400, detail="No proteome tag given.")
     if reviewed is None:
         #preserve the reviewed state of existing proteomes when not explicitly specified
-        reviewed = db.proteomes.is_reviewed(tag=proteome_tag) if db.proteomes.exists(tag=proteome_tag) else True
+        reviewed = db.proteomes.is_reviewed(tag=proteome_tags[0]) if db.proteomes.exists(tag=proteome_tags[0]) else True
+    for tag in proteome_tags:
+        if db.proteomes.exists(tag=tag) and db.proteomes.is_updating(tag=tag):
+            raise HTTPException(status_code=409, detail=f"The proteome with tag {tag} is currently updating. Please try again later.")
+    background_task.add_task(_insert_uniprot_proteome_task, proteome_tags=proteome_tags, reviewed=reviewed, user=user)
+    return {"message" : f"The proteome(s) {proteome_tag} are being updated in the background. You will be notified via mail when the update has finished."}
+
+async def _insert_uniprot_proteome_task(proteome_tags : List[str], reviewed : bool, user : UserModel):
+    """Downloads the given proteomes from Uniprot and inserts the entries into the
+    database (upsert). Runs as a background task so that long downloads are not
+    killed by the server (e.g. gunicorn) request timeout which would leave the
+    proteome flagged as updating. The updating flag is reset by the database layer
+    even if the download fails. The user is notified via mail when finished.
+    """
+    db : DatabaseABC = Database.DB()
     try:
-        N = db.proteomes.insert_uniprot_proteome(proteome_tags=APIParamString(param=proteome_tag).param, reviewed  = reviewed, user_tag = user.tag)
+        N = await run_in_threadpool(db.proteomes.insert_uniprot_proteome, proteome_tags=proteome_tags, reviewed=reviewed, user_tag=user.tag)
     except Exception as e:
-        print(e)
-        raise HTTPException(status_code=500,detail="There was an error when retrieving data from Uniprot.")
-    
-    send_email_in_background(background_tasks=background_task,
-                             subject=f"Proteome {proteome_tag} added.",
-                             email_to=[user.email],
-                             include_setting_cc=True,
-                             body={
-                                 "app_name" : GENERAL_SETTINGS.app_name,
-                                 "first_name" : user.firstname,
-                                 "proteome_tag" : proteome_tag,
-                                 "n_proteins" : N
-                                 
-                             },
-                             template_name=EMAIL_SETTINGS.mail_proteome_added_template)
-    
-    return {"message" : f"The proteome {proteome_tag} was added with {N} proteins."}
+        print(f"There was an error when retrieving data from Uniprot for proteomes {proteome_tags}: {e}")
+        return
+    await async_send_email(subject=f"Proteome {', '.join(proteome_tags)} added.",
+                           email_to=[user.email],
+                           include_setting_cc=True,
+                           body={
+                               "app_name" : GENERAL_SETTINGS.app_name,
+                               "first_name" : user.firstname,
+                               "proteome_tag" : ", ".join(proteome_tags),
+                               "n_proteins" : N
+                           },
+                           template_name=EMAIL_SETTINGS.mail_proteome_added_template)
     
 @router.get("/{proteome_tag}/correlation/{feature_tag}")
 def get_feature_correlation_across_proteome(proteome_tag : str, feature_tag : str , filter_tag : str = None, direction : Literal["positive","negative","both"] = "positive", min_data_points : int = 5, limit : int = 20, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List:
