@@ -378,7 +378,7 @@ class Neo4JProteomes(ProteomesABC):
         
         return r[0] if len(r) > 0 else False
 
-    def insert_uniprot_proteome(self, proteome_tags : List[str] = ["UP000005640"], reviewed : bool = True, user_tag : str = None) -> int: #:#"):#"file:///UP000005640.txt"):#
+    def insert_uniprot_proteome(self, proteome_tags : List[str] = ["UP000005640"], reviewed : bool = True, one_per_gene : bool = False, user_tag : str = None) -> int: #:#"):#"file:///UP000005640.txt"):#
         "Inserts proteins from a uniort proteome into the database. Returns the number of proteins added."
         settings = UniprotAnnotationSettings()
         uniprotKB_URL = settings.uniprotKBAPI_URL
@@ -392,6 +392,7 @@ class Neo4JProteomes(ProteomesABC):
                                                 chunc_callback=self.handle_uniprot_chunc, 
                                                 add_proteome_callback=self.add_proteome_details, 
                                                 reviewed = reviewed,
+                                                one_per_gene = one_per_gene,
                                                 user_tag = user_tag)
             except Exception as e:
                 self.set_updating(tag=proteome_tag, updating=False)
@@ -417,6 +418,18 @@ class Neo4JProteomes(ProteomesABC):
         self.insert_proteome_from_dataframe(data,proteome_tag,user_tag=user_tag)
 
     
+    def is_one_per_gene(self, tag : str) -> bool:
+        """Returns if the proteome was imported with one sequence per gene (the
+        gene-centric canonical entries) instead of all UniprotKB entries of the
+        proteome (which include isoforms)."""
+        query = (
+            "MATCH (proteome:Proteome {tag : $tag}) "
+            "RETURN coalesce(proteome.one_per_gene, false) "
+        )
+        r = self._driver.execute_query(query_=query, routing_="r", result_transformer_=Result.value, tag=tag)
+        if len(r) == 0: return False
+        return bool(r[0])
+
     def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None, batch_size : int = 1000): 
         """Insert data from a Uniprot reference proteome to the database. 
 
