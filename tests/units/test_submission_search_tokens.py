@@ -35,7 +35,7 @@ class TestBuildV2WhereResearchGroup:
             ca_match_all=True,
         )
         defaults.update(kwargs)
-        return Neo4JSubmissionFilter._build_v2_where(object(), **defaults)
+        return Neo4JSubmissionFilter._build_v2_where(Neo4JSubmissionFilter, **defaults)
 
     def test_no_research_group_filter(self):
         where, params = self._build()
@@ -51,3 +51,43 @@ class TestBuildV2WhereResearchGroup:
         where, params = self._build(user_tags=["u1"], research_group_tags=["rg1"])
         assert any("$user_tags" in w for w in where)
         assert any("$research_group_tags" in w for w in where)
+
+
+class TestBuildV2WhereSearchString:
+    def _build(self, **kwargs):
+        defaults = dict(
+            scope_tags=None,
+            search_string=None,
+            state=None,
+            trait_tags=None,
+            attribute_tag=None,
+            ca_tags=None,
+            protein_tags=None,
+            ca_search_string=None,
+            user_tags=None,
+            user_role="any",
+            genotype_tag=None,
+            consortium_tags=None,
+            research_group_tags=None,
+            include_sample_ca=False,
+            ca_match_all=True,
+        )
+        defaults.update(kwargs)
+        return Neo4JSubmissionFilter._build_v2_where(Neo4JSubmissionFilter, **defaults)
+
+    def test_search_string_includes_creator_name_match(self):
+        where, params = self._build(search_string="john doe")
+        assert len(params) == 2
+        assert any("u.firstname" in w and "u.lastname" in w for w in where)
+        assert params["search_token_0"] == "john"
+        assert params["search_token_1"] == "doe"
+
+    def test_search_string_keeps_title_tag_and_ca_match(self):
+        where, _ = self._build(search_string="parl")
+        assert any("toLower(submission.title)" in w for w in where)
+        assert any("HAS_APPLICATION" in w for w in where)
+
+    def test_no_search_string_adds_no_clause(self):
+        where, params = self._build()
+        assert not any("search_token" in w for w in where)
+        assert params == {}

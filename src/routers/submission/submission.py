@@ -148,6 +148,7 @@ def get_submission_by_query(state : str|int = None,
                             sort_order : Literal["asc", "desc"] = "desc",
                             sort_by_views : bool = False,
                             sort_by_state_duration : bool = False,
+                            sort_by_samples : bool = False,
                             group_by_state : bool = True,
                             group_by_user : bool = False,
                             group_by_research_group : bool = False,
@@ -198,7 +199,7 @@ def get_submission_by_query(state : str|int = None,
     """
 
     requested_limit = limit 
-    if sort_by_views or sort_by_state_duration: 
+    if sort_by_views or sort_by_state_duration or sort_by_samples: 
         #get all tags then sort by views or state duration
         ordered = False 
         limit = None 
@@ -232,6 +233,9 @@ def get_submission_by_query(state : str|int = None,
     elif sort_by_views:
         #sort by views
         tags = db.submission_filter.sort_by_views(tags = tags)
+    elif sort_by_samples:
+        #sort by the number of samples
+        tags = db.submission_filter.sort_by_samples(tags = tags, limit = requested_limit)
 
     if group_by_state:
         #group by state
