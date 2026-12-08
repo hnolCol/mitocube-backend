@@ -99,7 +99,9 @@ class Neo4JProteomes(ProteomesABC):
         
         query = (
             "MATCH (prot:Proteome {tag : $tag}) "
-            "SET prot.updating = $updating, prot.modified_at = timestamp() "
+            "SET prot.updating = $updating, prot.modified_at = timestamp(), "
+            "prot.n_total = CASE WHEN $updating THEN prot.n_total ELSE null END, "
+            "prot.n_inserted = CASE WHEN $updating THEN prot.n_inserted ELSE null END "
         )   
         try:
             self._driver.execute_query(query_=query, routing_="w", tag=tag, updating=updating)
