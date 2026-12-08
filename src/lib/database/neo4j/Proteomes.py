@@ -24,16 +24,26 @@ class Neo4JProteomes(ProteomesABC):
     def _ensure_constraints(self) -> None:
         """Creates the unique constraint backing the Sequence MERGE of the proteome
         insert. Protein.tag and Proteome.tag (via Trait.tag) already have indexes;
-        Sequence (content, version) does not, so without the constraint the MERGE
-        cannot use an index seek and scans all Sequence nodes comparing full
-        amino acid strings for every row of every batch - which makes proteome
-        inserts orders of magnitude slower as the database grows. Constraint
-        creation on existing databases requires the existing data to be unique;
-        a failure is printed but does not block the startup."""
+        Sequence does not, so without the constraint the MERGE cannot use an index
+        seek and scans all Sequence nodes comparing full amino acid strings for
+        every row of every batch - which makes proteome inserts orders of
+        magnitude slower as the database grows. The MERGE and the constraint key
+        on (hash, version) with the hash computed via apoc.util.md5, because
+        indexes skip values above the key size limit so very long sequences
+        (e.g. titin) would not be covered by a content-based index. Existing
+        Sequence nodes without a hash are backfilled once at startup. A failure
+        is printed but does not block the startup."""
         try:
             self._driver.execute_query(
-                "CREATE CONSTRAINT sequence_content_version_unique IF NOT EXISTS "
-                "FOR (s:Sequence) REQUIRE (s.content, s.version) IS UNIQUE "
+                "MATCH (s:Sequence) WHERE s.hash IS NULL AND s.content IS NOT NULL "
+                "SET s.hash = apoc.util.md5(s.content) "
+            )
+        except Exception as e:
+            print(f"Could not backfill the sequence hashes for proteome inserts ({e}). Inserts will be slow until it succeeded.")
+        try:
+            self._driver.execute_query(
+                "CREATE CONSTRAINT sequence_hash_version_unique IF NOT EXISTS "
+                "FOR (s:Sequence) REQUIRE (s.hash, s.version) IS UNIQUE "
             )
         except Exception as e:
             print(f"Could not create the sequence constraint for proteome inserts ({e}). Inserts will be slow until it exists.")
@@ -480,9 +490,11 @@ class Neo4JProteomes(ProteomesABC):
             "WITH protein, row "
 
             "MERGE (sequence:Sequence { "
-            "    content: row.Sequence, "
+            "    hash: apoc.util.md5(row.Sequence), "
             "    version: row.`Sequence version` "
             "}) "
+            "ON CREATE SET "
+            "    sequence.content = row.Sequence "
             
             "MERGE (protein)-[:HAS_SEQUENCE]->(sequence) "
             
@@ -644,7 +656,8 @@ class Neo4JProteomes(ProteomesABC):
             "SET proteome.modified_at = timestamp() "
             "WITH protein "
             "WHERE $sequence IS NOT NULL "
-            "MERGE (s:Sequence {content : $sequence, version : 1}) "
+            "MERGE (s:Sequence {hash : apoc.util.md5($sequence), version : 1}) "
+            "ON CREATE SET s.content = $sequence "
             "MERGE (protein)-[:HAS_SEQUENCE]->(s) "
         )
         try:
