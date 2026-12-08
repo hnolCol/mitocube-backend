@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 from typing import Dict, List, Literal
-from services.users import is_user_admin, get_user_from_token
+from services.users import is_user_admin, is_user_at_least_curator, get_user_from_token
 from services.mail import send_email_in_background
 
 
@@ -11,9 +11,11 @@ from config.models.user import UserModel
 from config.enums.users.roles import UserRolesEnum
 from config.models.parameter import APIParamString
 from config.models.calculations.quantile import QuantileModel
+from config.models.custom_protein import CustomProteinInsertModel
 
 from config.settings.general import get_general_settings
 from config.settings.email import get_email_settings
+from config.settings.proteomes.control_proteomes import get_control_proteome_settings
 from config.models.permissions import PermissionResponseModel
 
 GENERAL_SETTINGS = get_general_settings()
@@ -44,8 +46,47 @@ def get_proteome_permissions(user : UserModel = Depends(get_user_from_token)) ->
         user_tag = user.tag, 
         role = user.role,
         create=user.role >= UserRolesEnum.GROUP_CURATOR,
-        update=user.role >= UserRolesEnum.GROUP_CURATOR
+        update=user.role >= UserRolesEnum.GROUP_CURATOR,
+        upload=user.role >= UserRolesEnum.CURATOR
     )
+
+@router.get("/custom", response_model=List[str])
+def get_custom_proteomes(user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]:
+    "Returns all proteome tags that are custom proteomes (e.g. the control proteome). Custom proteomes can be extended by manually inserted protein entries."
+    return [tag for tag in db.proteomes.find(search_string="") if db.proteomes.is_custom(tag=tag)]
+
+@router.post("/{proteome_tag}/custom_protein", response_model=Dict)
+def add_custom_protein_to_proteome(proteome_tag : str, protein : CustomProteinInsertModel, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> Dict:
+    """Adds a manually defined protein entry (e.g. an artificial antibody) to a custom proteome (e.g. the control proteome).
+    Requires at least curator rights. Non-custom (e.g. Uniprot) proteomes cannot be modified.
+    
+    Parameters
+    ----------
+    proteome_tag : str
+        The tag of the custom proteome.
+    protein : CustomProteinInsertModel
+        The protein information (tag, gene_name, protein_name and optionally the sequence).
+    user : UserModel, optional
+        The user that adds the protein, by default Depends(is_user_at_least_curator)
+    """
+    if not db.proteomes.exists(tag=proteome_tag):
+        raise HTTPException(status_code=404, detail="Proteome not found.")
+    if not db.proteomes.is_custom(tag=proteome_tag):
+        raise HTTPException(status_code=403, detail=f"The proteome {proteome_tag} is not a custom proteome. Only custom proteomes (e.g. the control proteome) can be extended with manual protein entries.")
+    try:
+        success = db.proteomes.insert_custom_protein(proteome_tag=proteome_tag, tag=protein.tag, gene_name=protein.gene_name, protein_name=protein.protein_name, sequence=protein.sequence, user_tag=user.tag)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not success:
+        raise HTTPException(status_code=500, detail="There was an error when inserting the protein into the database.")
+    return {"message" : f"The protein {protein.tag} was added to the proteome {proteome_tag}.", "proteome_tag" : proteome_tag, "protein_tag" : protein.tag}
+
+@router.get("/{proteome_tag}/is_custom", response_model=bool)
+def get_proteome_is_custom(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
+    "Returns if the proteome is a custom proteome (e.g. the control proteome). Custom proteomes can be extended by manually inserted protein entries."
+    if not db.proteomes.exists(tag=proteome_tag):
+        raise HTTPException(status_code=404, detail="Proteome not found.")
+    return db.proteomes.is_custom(tag=proteome_tag)
 
 @router.get("/{proteome_tag}")
 def get_proteome_by_tag(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:

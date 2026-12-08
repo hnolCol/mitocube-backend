@@ -104,6 +104,7 @@ def step_proteomes(args, ctx):
             proteome_info={
                 "name": "Ctrl proteome",
                 "description": "Control / misc proteins such as GFP, and lucZ.",
+                "is_custom": True,
             },
         )
         DB.proteomes.insert_proteome_from_dataframe(
