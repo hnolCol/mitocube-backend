@@ -2043,6 +2043,19 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
         r = self._driver.execute_query(query, tags = tags, limit = limit, routing_="r", database_="neo4j", result_transformer_=Result.value)
         return r
     
+    @staticmethod
+    def _reorder_groups_by_input(groups : Dict, tags : List[str] = None) -> Dict:
+        """Restores the order of the given tags within each group. The group_by_*
+        queries sort by creation date, which would otherwise discard the ordering
+        established by a preceding sort step (e.g. sort_by_samples or sort_by_views)."""
+        if tags is None:
+            return groups
+        rank = {tag : index for index, tag in enumerate(tags)}
+        return {
+            key : sorted(value, key = lambda tag : rank.get(tag, len(rank)))
+            for key, value in groups.items()
+        }
+
     def group_by_state(self, tags : List[str] = None) -> Dict[str|int, List[str]]:
         """Groups the submissions by their state and returns the counts of each state.
 
@@ -2095,7 +2108,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
         )
 
         r = self._driver.execute_query(query, tags = tags, routing_="r", database_="neo4j", result_transformer_=Result.data)
-        return dict((ri.get("state_tag"),ri.get("submission_tags")) for ri in r)
+        return self._reorder_groups_by_input(dict((ri.get("state_tag"),ri.get("submission_tags")) for ri in r), tags)
     
     def group_by_user(self, tags = None) -> Dict[str, List[str]]:
         """Groups the submissions by their creator user and returns the counts of each user.
@@ -2132,7 +2145,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
         query += "RETURN u.tag AS user_tag, collect(submission.tag) AS submission_tags "
 
         r = self._driver.execute_query(query, tags = tags, routing_="r", database_="neo4j", result_transformer_=Result.data)
-        return dict((ri.get("user_tag"),ri.get("submission_tags")) for ri in r) 
+        return self._reorder_groups_by_input(dict((ri.get("user_tag"),ri.get("submission_tags")) for ri in r), tags)
     
 
     def group_by_research_group(self, tags = None) -> Dict[str, List[str]]:
@@ -2169,7 +2182,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
         query += "RETURN rg.tag AS research_group_tag, collect(submission.tag) AS submission_tags "
 
         r = self._driver.execute_query(query, tags = tags, routing_="r", database_="neo4j", result_transformer_=Result.data)
-        return dict((ri.get("research_group_tag"),ri.get("submission_tags")) for ri in r)
+        return self._reorder_groups_by_input(dict((ri.get("research_group_tag"),ri.get("submission_tags")) for ri in r), tags)
 
     def group_by_date(self, tags = None) -> Dict[str, List[str]]:
         """Groups the submissions by their creation date and returns the counts of each date.
@@ -2219,7 +2232,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
                 ORDER BY date_group DESC
                 """
         r = self._driver.execute_query(query, tags = tags, routing_="r", database_="neo4j", result_transformer_=Result.data)
-        return dict((ri.get("date_group"),ri.get("submission_tags")) for ri in r)
+        return self._reorder_groups_by_input(dict((ri.get("date_group"),ri.get("submission_tags")) for ri in r), tags)
 
 
     def filter_by_trait_tags(self, trait_tags : List[str], submission_tags : List[str] = None, limit : int = None, ordered : bool = True) -> List[str]:
