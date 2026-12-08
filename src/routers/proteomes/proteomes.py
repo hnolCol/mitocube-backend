@@ -55,6 +55,14 @@ def get_custom_proteomes(user : UserModel = Depends(get_user_from_token), db : D
     "Returns all proteome tags that are custom proteomes (e.g. the control proteome). Custom proteomes can be extended by manually inserted protein entries."
     return [tag for tag in db.proteomes.find(search_string="") if db.proteomes.is_custom(tag=tag)]
 
+@router.get("/protein_exists/{protein_tag}")
+def get_protein_exists(protein_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:
+    """Returns if a protein with the given tag already exists in the database 
+    and to which proteome it belongs. Used e.g. to warn users before a custom 
+    protein entry updates an existing protein."""
+    proteome_tag = db.proteomes.get_proteome_by_protein_tag(protein_tag=protein_tag)
+    return {"exists" : proteome_tag is not None, "proteome_tag" : proteome_tag}
+
 @router.post("/{proteome_tag}/custom_protein", response_model=Dict)
 def add_custom_protein_to_proteome(proteome_tag : str, protein : CustomProteinInsertModel, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> Dict:
     """Adds a manually defined protein entry (e.g. an artificial antibody) to a custom proteome (e.g. the control proteome).
