@@ -36,7 +36,7 @@ class Neo4JProteomes(ProteomesABC):
         try:
             self._driver.execute_query(
                 "MATCH (s:Sequence) WHERE s.hash IS NULL AND s.content IS NOT NULL "
-                "SET s.hash = apoc.util.md5(s.content) "
+                "SET s.hash = apoc.util.md5([s.content]) "
             )
         except Exception as e:
             print(f"Could not backfill the sequence hashes for proteome inserts ({e}). Inserts will be slow until it succeeded.")
@@ -490,7 +490,7 @@ class Neo4JProteomes(ProteomesABC):
             "WITH protein, row "
 
             "MERGE (sequence:Sequence { "
-            "    hash: apoc.util.md5(row.Sequence), "
+            "    hash: apoc.util.md5([row.Sequence]), "
             "    version: row.`Sequence version` "
             "}) "
             "ON CREATE SET "
@@ -656,7 +656,7 @@ class Neo4JProteomes(ProteomesABC):
             "SET proteome.modified_at = timestamp() "
             "WITH protein "
             "WHERE $sequence IS NOT NULL "
-            "MERGE (s:Sequence {hash : apoc.util.md5($sequence), version : 1}) "
+            "MERGE (s:Sequence {hash : apoc.util.md5([$sequence]), version : 1}) "
             "ON CREATE SET s.content = $sequence "
             "MERGE (protein)-[:HAS_SEQUENCE]->(s) "
         )
