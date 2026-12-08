@@ -389,7 +389,7 @@ class Neo4JProteomes(ProteomesABC):
         self.insert_proteome_from_dataframe(data,proteome_tag,user_tag=user_tag)
 
     
-    def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None): 
+    def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None, batch_size : int = 5000): 
         """Insert data from a Uniprot reference proteome to the database. 
 
         Parameters
@@ -469,9 +469,15 @@ class Neo4JProteomes(ProteomesABC):
             "MERGE (protein)-[:HAS_SEQUENCE]->(sequence) "
             
         )
-        self._driver.execute_query(query, 
+        #The insert is performed in batches instead of a single transaction: the
+        #entries include the full amino acid sequences so large proteomes exceed
+        #a practical single-transaction payload and hold write locks for the
+        #whole duration. MERGE is idempotent so batched upserts are safe.
+        for batch_start in range(0, len(data), batch_size):
+            batch = data.iloc[batch_start : batch_start + batch_size]
+            self._driver.execute_query(query, 
                                    proteome_attribute_tag = proteome_tag, 
-                                   uniprot_features = data.to_dict(orient="records"), 
+                                   uniprot_features = batch.to_dict(orient="records"), 
                                    proteome_tag = proteome_tag,
                                    user_tag = user_tag,
                                    routing_="w",
