@@ -19,6 +19,24 @@ class Neo4JProteomes(ProteomesABC):
         ""
         self._driver = driver    
         self._features = features 
+        self._ensure_constraints()
+        
+    def _ensure_constraints(self) -> None:
+        """Creates the unique constraint backing the Sequence MERGE of the proteome
+        insert. Protein.tag and Proteome.tag (via Trait.tag) already have indexes;
+        Sequence (content, version) does not, so without the constraint the MERGE
+        cannot use an index seek and scans all Sequence nodes comparing full
+        amino acid strings for every row of every batch - which makes proteome
+        inserts orders of magnitude slower as the database grows. Constraint
+        creation on existing databases requires the existing data to be unique;
+        a failure is printed but does not block the startup."""
+        try:
+            self._driver.execute_query(
+                "CREATE CONSTRAINT sequence_content_version_unique IF NOT EXISTS "
+                "FOR (s:Sequence) REQUIRE (s.content, s.version) IS UNIQUE "
+            )
+        except Exception as e:
+            print(f"Could not create the sequence constraint for proteome inserts ({e}). Inserts will be slow until it exists.")
                 
     def add_proteome_details(self, proteome_tag : str, proteome_info : Dict):
         ""
