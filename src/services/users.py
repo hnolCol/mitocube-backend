@@ -217,12 +217,12 @@ def is_genotype_creator_or_curator_or_scoped_group_curator(genotype_tag : str, u
     raise user_role_too_low
 
 def can_delete_genotype(genotype_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:
-    """Checks if the user may delete the genotype: admins always, group curators
+    """Checks if the user may delete the genotype: curators and admins always, group curators
     only if the genotype is not connected to any samples and one of their
     research groups contains the creator of the genotype. raises an exception otherwise."""
     if not db.genotypes.exists(tag = genotype_tag):
         raise tag_not_found
-    if user.role >= UserRolesEnum.ADMIN:
+    if user.role >= UserRolesEnum.CURATOR:
         return user
     if (user.role == UserRolesEnum.GROUP_CURATOR
             and db.genotypes.shares_group_with_creator(user_tag = user.tag, tag = genotype_tag)

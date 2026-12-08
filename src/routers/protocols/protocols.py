@@ -63,7 +63,11 @@ def unlink_protocol_from_submission(protocol_tag : str, submission_tag : str, us
 
 @router.patch("/{protocol_tag}", response_model=bool)
 def update_protocol(protocol_tag : str, updated_protocol : UpdateProtocolModel, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
-    "Updates the title and/or text of the specified protocol."
+    "Updates the title and/or text of the specified protocol. Curators can update every protocol, other users only protocols they created themselves."
+    if not db.protocols.exists(tag=protocol_tag):
+        raise HTTPException(status_code=404, detail="Protocol not found.")
+    if user.role < UserRolesEnum.CURATOR and db.protocols.get(tag=protocol_tag).user_tag != user.tag:
+        raise HTTPException(status_code=403, detail="Only the creator of the protocol or a curator can update it.")
     return db.protocols.update(tag=protocol_tag, title=updated_protocol.title, protocol_text=updated_protocol.text, user_tag=user.tag, doi=updated_protocol.doi, pubmed_id=updated_protocol.pubmed_id, url=updated_protocol.url)
 
 
