@@ -136,9 +136,11 @@ def get_proteome_protein_count(proteome_tag : str, user : UserModel = Depends(ge
 
 
 @router.post("")
-def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag: str, reviewed : bool = True, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
+def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag: str, reviewed : bool = None, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
     """Adds proteins from Uniprot
-    including the annotations and sequence information.
+    including the annotations and sequence information. If the proteome already exists,
+    the entries are updated (upsert). If the reviewed parameter is not given, the 
+    reviewed state of an existing proteome is preserved (defaults to True for new proteomes).
 
     Parameters
     ----------
@@ -147,6 +149,9 @@ def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag:
     user : UserModel, optional
         The user that added the proteome to the database, by default Depends(is_user_admin)
     """
+    if reviewed is None:
+        #preserve the reviewed state of existing proteomes when not explicitly specified
+        reviewed = db.proteomes.is_reviewed(tag=proteome_tag) if db.proteomes.exists(tag=proteome_tag) else True
     try:
         N = db.proteomes.insert_uniprot_proteome(proteome_tags=APIParamString(param=proteome_tag).param, reviewed  = reviewed, user_tag = user.tag)
     except Exception as e:

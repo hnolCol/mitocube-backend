@@ -23,9 +23,13 @@ class Neo4JProteomes(ProteomesABC):
     def add_proteome_details(self, proteome_tag : str, proteome_info : Dict):
         ""
         #trim proteome_info 
-        for attr in ["reference","genomeAssembly","dbReference","component",'annotationScore','scores','redundantProteome']:
+        for attr in ["reference","genomeAssembly","dbReference","component",'annotationScore','scores','redundantProteome','relatedReferenceProteome','relatedProteome']:
             if attr in proteome_info:
                 del proteome_info[attr]
+        #Neo4j can only store primitive values or arrays thereof. The Uniprot
+        #proteomes API returns nested maps (e.g. relatedReferenceProteome) for some
+        #organisms which cannot be stored as node properties - keep only primitive values.
+        proteome_info = {key : value for key, value in proteome_info.items() if isinstance(value, (str, int, float, bool)) or (isinstance(value, list) and all(isinstance(item, (str, int, float, bool)) for item in value))}
         if "name" in proteome_info and "description" in proteome_info:
             proteome_info["text"] = proteome_info["name"]
             proteome_info["s"] = f"{proteome_tag} {proteome_info['description']} {proteome_info['name']}"
