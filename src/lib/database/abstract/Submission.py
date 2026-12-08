@@ -1056,6 +1056,24 @@ Each submission is counted at most once per group and year, even if it has sever
         """
 
     @abstractmethod
+    def sort_by_samples(self, tags : List[str], limit : int = None) -> List[str]:
+        """Sorts the submission tags by their number of samples in descending order.
+        The sorting is performed on the given list of submission tags.
+
+        Parameters
+        ----------
+        tags : List[str]
+            The list of submission tags to sort.
+        limit : int, optional
+            The maximum number of submission tags to return, by default None
+
+        Returns
+        -------
+        List[str]
+            The sorted list of submission tags by sample count in descending order.
+        """
+
+    @abstractmethod
     def filter_by_condition_applications(
         self,
         attribute_tag: List[str] = None,

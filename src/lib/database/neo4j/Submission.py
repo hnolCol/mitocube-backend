@@ -2846,22 +2846,29 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
             params["scope_tags"] = scope_tags
 
         # ---- search string: every whitespace-separated token must be contained in title or tag (AND semantics),
-        # or somewhere in the condition application hierarchy (trait/attribute labels of the CA or any nested condition value) ----
+        # in the first or last name of the creator, or somewhere in the condition application hierarchy
+        # (trait/attribute labels of the CA or any nested condition value) ----
         if search_string is not None:
             tokens = self._tokenize_search_string(search_string)
             if len(tokens) == 0:
                 tokens = [""]
             token_params = {f"search_token_{index}": token for index, token in enumerate(tokens)}
+            ca_text_match = self._ca_text_match_clause(token_params)
             token_clauses = " AND ".join(
                 f"(toLower(submission.title) CONTAINS ${name} OR toLower(submission.tag) CONTAINS ${name})"
                 for name in token_params
             )
-            ca_text_match = self._ca_text_match_clause(token_params)
             ca_exists = (
                 "EXISTS { MATCH (submission)-[:HAS_APPLICATION]->(ca:ConditionApplication)-[:INSTANCE_OF]->(t:Trait), "
                 "(ca)-[:OF_ATTRIBUTE]->(a:Attribute) WHERE " + ca_text_match + " }"
             )
-            where.append(f"(({token_clauses}) OR {ca_exists})")
+            user_exists = " AND ".join(
+                f"EXISTS {{ MATCH (u:User)-[:CREATED]->(submission) "
+                f"WHERE (toLower(u.firstname) CONTAINS ${name} OR toLower(u.lastname) CONTAINS ${name} "
+                f"OR toLower(u.firstname + ' ' + u.lastname) CONTAINS ${name}) }}"
+                for name in token_params
+            )
+            where.append(f"((({token_clauses}) OR {ca_exists}) OR ({user_exists}))")
             params.update(token_params)
 
         # ---- state: latest IN_STATE relationship must point to one of the states / at least min_state ----
@@ -3130,6 +3137,22 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
             "WHERE submission.tag in $tags "
             "RETURN submission.tag as tag, vc.count as views "
             "ORDER BY vc.views DESC "
+        )
+        query = self._add_limit(query,limit)
+        r = self._driver.execute_query(query, tags = tags, limit = limit, routing_="r", result_transformer_=Result.data)
+        return [ri.get("tag") for ri in r]
+
+    def sort_by_samples(self, tags : List[str], limit : int = None) -> List[str]:
+        """Sorts the submission tags by their number of non-excluded, non-lost
+        samples in descending order (ties broken by newest submission first)."""
+        query = (
+            "MATCH (submission:Submission) "
+            "WHERE submission.tag in $tags "
+            "OPTIONAL MATCH (submission)-[:HAS_SAMPLE]->(sample:Sample) "
+            "WHERE coalesce(sample.excluded, false) = false AND coalesce(sample.lost, false) = false "
+            "WITH submission, count(sample) AS sample_count "
+            "RETURN submission.tag AS tag, sample_count "
+            "ORDER BY sample_count DESC, submission.created_at DESC "
         )
         query = self._add_limit(query,limit)
         r = self._driver.execute_query(query, tags = tags, limit = limit, routing_="r", result_transformer_=Result.data)
