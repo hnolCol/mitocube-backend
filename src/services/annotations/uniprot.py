@@ -54,11 +54,37 @@ def _get_with_retries(url : str, params : Dict = None, max_retries : int = 3, ti
     raise Exception(f"There was an error retrieving data from Uniprot after {max_retries} attempts. " + str(last_error))
 
 
+def get_canonical_protein_accessions(proteome_tag : str, proteins_api_url : str = "https://www.ebi.ac.uk/proteins/api/proteomes/genecentric/") -> List[str]:
+    """Returns the canonical UniProtKB accessions of the proteome - one entry
+    per gene, as offered by the Uniprot website downloads. Uses the gene-centric
+    endpoint of the EBI Proteins API which lists the canonical entry for every
+    gene of the proteome. Without this, a proteome query returns all UniprotKB
+    entries of the organism including isoforms (e.g. 229,000 instead of 21,900
+    entries for the mouse reference proteome).
+
+    Parameters
+    ----------
+    proteome_tag : str
+        The Uniprot proteome tag (e.g. UP000000589).
+    proteins_api_url : str, optional
+        The gene-centric endpoint of the Proteins API, by default the EBI URL.
+
+    Returns
+    -------
+    List[str]
+        The canonical UniprotKB accessions (one per gene).
+    """
+    rr = _get_with_retries(f"{proteins_api_url}{proteome_tag}")
+    rr.raise_for_status()
+    data = rr.json()
+    return [gene["gene"]["accession"] for gene in data.get("canonicalGene", []) if gene.get("gene", {}).get("accession")]
+
 def download_proteome_annotations(annotationUrl : str,
                                   proteome_tags : List[str],
                                   apiParamModel : BaseModel = API_UniprotAnnotationsModel,
                                   add_proteome_callback = None,
                                   reviewed : bool = False,
+                                  one_per_gene : bool = False,
                                   user_tag : str = None,
                                   chunc_callback = None) -> int:
     """
@@ -81,32 +107,51 @@ def download_proteome_annotations(annotationUrl : str,
         uniprot_proteome_info = proteome_info.json()
         if len(uniprot_proteome_info) == 0:
             raise ValueError("The proteome was not found in the Uniprot database. ")
+        uniprot_proteome_info[0]["reviewed"] = bool(reviewed)
+        uniprot_proteome_info[0]["one_per_gene"] = bool(one_per_gene)
         if add_proteome_callback is not None:
             add_proteome_callback(proteome_tag, uniprot_proteome_info[0])
-        uniprot_query = f"((proteome:{proteome_tag}) AND (reviewed:{'true' if reviewed else 'false'}))" if reviewed else f"(proteome:{proteome_tag})"
-        apiParams = apiParamModel(query=uniprot_query)
         #download all pages first - nothing is inserted into the database until
         #the complete proteome has been retrieved and parsed successfully. 
         pages = []
-        rr = _get_with_retries(annotationUrl, params=apiParams.model_dump())
-        rr.raise_for_status()
-        # Extract the zip file
-        pages.append(tsv_string_to_dataframe(gzip.decompress(rr.content)))
-        while "Link" in rr.headers: #if there is no link in the response, last page is reached.
-            print("Found link, going to next page.")
-            headers = rr.headers
-            #get pointer from headers
-            try:
-                pointerFromHeaderLink = get_cursor_from_header_link(headers["link"])
-            except Exception as e:
-                raise Exception(f"There was an error extracting the cursor from header link.  {headers['link']}. "+str(e))
-                
-            updatedApiParams = apiParams.model_copy(update={"cursor" : pointerFromHeaderLink})
-            #get cursor for next link
-            rr = _get_with_retries(annotationUrl, params=updatedApiParams.model_dump())
+        if one_per_gene:
+            #one sequence per gene: download only the canonical entries listed by
+            #the gene-centric endpoint of the Proteins API instead of all
+            #UniprotKB entries of the proteome (which include isoforms).
+            accessions = get_canonical_protein_accessions(proteome_tag)
+            if len(accessions) == 0:
+                raise ValueError("The gene-centric (one sequence per gene) representation of the proteome was not found in the Uniprot database. ")
+            accession_chunk_size = 100
+            for accession_start in range(0, len(accessions), accession_chunk_size):
+                accessions_chunk = accessions[accession_start : accession_start + accession_chunk_size]
+                uniprot_query = "(" + " OR ".join(f"accession:{accession}" for accession in accessions_chunk) + ")"
+                apiParams = apiParamModel(query=uniprot_query)
+                rr = _get_with_retries(annotationUrl, params=apiParams.model_dump())
+                rr.raise_for_status()
+                pages.append(tsv_string_to_dataframe(gzip.decompress(rr.content)))
+                print(f"{sum(page.index.size for page in pages)} proteins downloaded.")
+        else:
+            uniprot_query = f"((proteome:{proteome_tag}) AND (reviewed:{'true' if reviewed else 'false'}))" if reviewed else f"(proteome:{proteome_tag})"
+            apiParams = apiParamModel(query=uniprot_query)
+            rr = _get_with_retries(annotationUrl, params=apiParams.model_dump())
             rr.raise_for_status()
+            # Extract the zip file
             pages.append(tsv_string_to_dataframe(gzip.decompress(rr.content)))
-            print(f"{sum(page.index.size for page in pages)} proteins downloaded.")
+            while "Link" in rr.headers: #if there is no link in the response, last page is reached.
+                print("Found link, going to next page.")
+                headers = rr.headers
+                #get pointer from headers
+                try:
+                    pointerFromHeaderLink = get_cursor_from_header_link(headers["link"])
+                except Exception as e:
+                    raise Exception(f"There was an error extracting the cursor from header link.  {headers['link']}. "+str(e))
+                    
+                updatedApiParams = apiParams.model_copy(update={"cursor" : pointerFromHeaderLink})
+                #get cursor for next link
+                rr = _get_with_retries(annotationUrl, params=updatedApiParams.model_dump())
+                rr.raise_for_status()
+                pages.append(tsv_string_to_dataframe(gzip.decompress(rr.content)))
+                print(f"{sum(page.index.size for page in pages)} proteins downloaded.")
         proteome_entries = pages[0] if len(pages) == 1 else pd.concat(pages, ignore_index=True)
         #the complete proteome was downloaded - only now the protein entries
         #are written to the database (all-or-nothing). The proteome node itself

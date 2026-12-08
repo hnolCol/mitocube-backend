@@ -104,6 +104,13 @@ def get_proteome_is_reviewed(proteome_tag : str, user : UserModel = Depends(get_
         raise HTTPException(status_code=404, detail="Proteome not found.")
     return db.proteomes.is_reviewed(tag=proteome_tag)
 
+@router.get("/{proteome_tag}/is_one_per_gene", response_model=bool)
+def get_proteome_is_one_per_gene(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
+    "Returns if the proteome was imported with one sequence per gene (the gene-centric canonical entries). Used as the default for the one-per-gene setting when updating the proteome."
+    if not db.proteomes.exists(tag=proteome_tag):
+        raise HTTPException(status_code=404, detail="Proteome not found.")
+    return db.proteomes.is_one_per_gene(tag=proteome_tag)
+
 @router.get("/{proteome_tag}")
 def get_proteome_by_tag(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:
     "Returns the proteome information for the given proteome tag."
@@ -155,7 +162,7 @@ def get_proteome_protein_count(proteome_tag : str, user : UserModel = Depends(ge
 
 
 @router.post("")
-def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag: str, reviewed : bool = None, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
+def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag: str, reviewed : bool = None, one_per_gene : bool = None, user : UserModel = Depends(is_user_admin), db : DatabaseABC = Depends(get_db)):
     """Adds proteins from Uniprot
     including the annotations and sequence information. If the proteome already exists,
     the entries are updated (upsert). If the reviewed parameter is not given, the 
@@ -174,13 +181,16 @@ def add_protein_by_proteome_tag(background_task : BackgroundTasks, proteome_tag:
     if reviewed is None:
         #preserve the reviewed state of existing proteomes when not explicitly specified
         reviewed = db.proteomes.is_reviewed(tag=proteome_tags[0]) if db.proteomes.exists(tag=proteome_tags[0]) else True
+    if one_per_gene is None:
+        #preserve the one-sequence-per-gene state of existing proteomes when not explicitly specified
+        one_per_gene = db.proteomes.is_one_per_gene(tag=proteome_tags[0]) if db.proteomes.exists(tag=proteome_tags[0]) else False
     for tag in proteome_tags:
         if db.proteomes.exists(tag=tag) and db.proteomes.is_updating(tag=tag):
             raise HTTPException(status_code=409, detail=f"The proteome with tag {tag} is currently updating. Please try again later.")
-    background_task.add_task(_insert_uniprot_proteome_task, proteome_tags=proteome_tags, reviewed=reviewed, user=user)
+    background_task.add_task(_insert_uniprot_proteome_task, proteome_tags=proteome_tags, reviewed=reviewed, one_per_gene=one_per_gene, user=user)
     return {"message" : f"The proteome(s) {proteome_tag} are being updated in the background. You will be notified via mail when the update has finished."}
 
-async def _insert_uniprot_proteome_task(proteome_tags : List[str], reviewed : bool, user : UserModel):
+async def _insert_uniprot_proteome_task(proteome_tags : List[str], reviewed : bool, one_per_gene : bool, user : UserModel):
     """Downloads the given proteomes from Uniprot and inserts the entries into the
     database (upsert). Runs as a background task so that long downloads are not
     killed by the server (e.g. gunicorn) request timeout which would leave the
@@ -189,7 +199,7 @@ async def _insert_uniprot_proteome_task(proteome_tags : List[str], reviewed : bo
     """
     db : DatabaseABC = Database.DB()
     try:
-        N = await run_in_threadpool(db.proteomes.insert_uniprot_proteome, proteome_tags=proteome_tags, reviewed=reviewed, user_tag=user.tag)
+        N = await run_in_threadpool(db.proteomes.insert_uniprot_proteome, proteome_tags=proteome_tags, reviewed=reviewed, one_per_gene=one_per_gene, user_tag=user.tag)
     except Exception as e:
         print(f"There was an error when retrieving data from Uniprot for proteomes {proteome_tags}: {e}")
         return
