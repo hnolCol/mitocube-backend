@@ -64,9 +64,11 @@ def download_proteome_annotations(annotationUrl : str,
     """
     Download annotations from Uniprot Server using proteome upid. 
     The function utilizes pagination (e.g. downloads sets of 500 entries per API get request)
-    and merges all pages into a single pandas dataframe before anything is written
-    to the database (all-or-nothing). If a single page fails to download or to parse,
-    the complete update is aborted before the proteome or any protein is inserted. 
+    and merges all pages into a single pandas dataframe before the protein entries
+    are written to the database (all-or-nothing). If a single page fails to download 
+    or to parse, the complete update is aborted before any protein is inserted. 
+    The proteome node itself (incl. the updating flag) is created up front so that 
+    the ongoing update is visible to the frontend. 
     This prevents half-finished (partial) proteome updates when the Uniprot API 
     fails midway. Transient server errors are retried with exponential backoff. 
     Settings for the API call and fields are defined in the apiParamModel BaseModel 
@@ -79,6 +81,8 @@ def download_proteome_annotations(annotationUrl : str,
         uniprot_proteome_info = proteome_info.json()
         if len(uniprot_proteome_info) == 0:
             raise ValueError("The proteome was not found in the Uniprot database. ")
+        if add_proteome_callback is not None:
+            add_proteome_callback(proteome_tag, uniprot_proteome_info[0])
         uniprot_query = f"((proteome:{proteome_tag}) AND (reviewed:{'true' if reviewed else 'false'}))" if reviewed else f"(proteome:{proteome_tag})"
         apiParams = apiParamModel(query=uniprot_query)
         #download all pages first - nothing is inserted into the database until
@@ -104,9 +108,10 @@ def download_proteome_annotations(annotationUrl : str,
             pages.append(tsv_string_to_dataframe(gzip.decompress(rr.content)))
             print(f"{sum(page.index.size for page in pages)} proteins downloaded.")
         proteome_entries = pages[0] if len(pages) == 1 else pd.concat(pages, ignore_index=True)
-        #the complete proteome was downloaded - only now write to the database
-        if add_proteome_callback is not None:
-            add_proteome_callback(proteome_tag, uniprot_proteome_info[0])
+        #the complete proteome was downloaded - only now the protein entries
+        #are written to the database (all-or-nothing). The proteome node itself
+        #was created above (with the updating flag set) so that the update is
+        #visible in the frontend while it is in progress.
         if chunc_callback is not None:
             chunc_callback(proteome_entries,proteome_tag,user_tag)
         N += proteome_entries.index.size
