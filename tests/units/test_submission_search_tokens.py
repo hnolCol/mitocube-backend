@@ -91,3 +91,21 @@ class TestBuildV2WhereSearchString:
         where, params = self._build()
         assert not any("search_token" in w for w in where)
         assert params == {}
+
+
+class TestReorderGroupsByInput:
+    def test_preserves_input_order_within_groups(self):
+        groups = {"state_a": ["sub_2", "sub_1", "sub_3"]}
+        result = Neo4JSubmissionFilter._reorder_groups_by_input(groups, ["sub_1", "sub_2", "sub_3"])
+        assert result == {"state_a": ["sub_1", "sub_2", "sub_3"]}
+
+    def test_keeps_group_order_and_handles_missing_tags(self):
+        groups = {"state_a": ["sub_1"], "state_b": ["sub_2", "sub_0"]}
+        result = Neo4JSubmissionFilter._reorder_groups_by_input(groups, ["sub_0", "sub_2"])
+        assert list(result.keys()) == ["state_a", "state_b"]
+        assert result["state_b"] == ["sub_0", "sub_2"]
+        assert result["state_a"] == ["sub_1"]
+
+    def test_none_tags_returns_groups_unchanged(self):
+        groups = {"state_a": ["sub_2", "sub_1"]}
+        assert Neo4JSubmissionFilter._reorder_groups_by_input(groups, None) is groups
