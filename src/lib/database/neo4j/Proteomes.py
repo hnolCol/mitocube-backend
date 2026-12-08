@@ -389,7 +389,7 @@ class Neo4JProteomes(ProteomesABC):
         self.insert_proteome_from_dataframe(data,proteome_tag,user_tag=user_tag)
 
     
-    def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None, batch_size : int = 5000): 
+    def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None, batch_size : int = 1000): 
         """Insert data from a Uniprot reference proteome to the database. 
 
         Parameters
