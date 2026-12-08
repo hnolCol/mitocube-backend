@@ -389,7 +389,7 @@ class Neo4JProteomes(ProteomesABC):
         self.insert_proteome_from_dataframe(data,proteome_tag,user_tag=user_tag)
 
     
-    def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None): 
+    def insert_proteome_from_dataframe(self, data : pd.DataFrame, proteome_tag : str = "UP000005640", user_tag : str = None, batch_size : int = 5000): 
         """Insert data from a Uniprot reference proteome to the database. 
 
         Parameters
@@ -469,13 +469,79 @@ class Neo4JProteomes(ProteomesABC):
             "MERGE (protein)-[:HAS_SEQUENCE]->(sequence) "
             
         )
-        self._driver.execute_query(query, 
+        #The insert is performed in batches instead of a single transaction: the
+        #entries include the full amino acid sequences so large proteomes exceed
+        #a practical single-transaction payload and hold write locks for the
+        #whole duration. MERGE is idempotent so batched upserts are safe.
+        #The progress is reported on the proteome node so the frontend can show
+        #how many entries have been inserted (the insert dominates the runtime
+        #compared to the Uniprot download).
+        self.set_insert_progress(tag=proteome_tag, n_total=len(data), n_inserted=0)
+        for batch_start in range(0, len(data), batch_size):
+            batch = data.iloc[batch_start : batch_start + batch_size]
+            self._driver.execute_query(query, 
                                    proteome_attribute_tag = proteome_tag, 
-                                   uniprot_features = data.to_dict(orient="records"), 
+                                   uniprot_features = batch.to_dict(orient="records"), 
                                    proteome_tag = proteome_tag,
                                    user_tag = user_tag,
                                    routing_="w",
                                    database_="neo4j")
+            self.set_insert_progress(tag=proteome_tag, n_inserted=min(batch_start + batch_size, len(data)))
+    
+    def set_insert_progress(self, tag : str, n_total : int|None = None, n_inserted : int|None = None) -> bool:
+        """Stores the progress of an ongoing proteome insert on the proteome node
+        so it can be polled by the frontend while the update is running.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the proteome.
+        n_total : int, optional
+            The total number of entries to be inserted, by default None (unchanged).
+        n_inserted : int, optional
+            The number of entries inserted so far, by default None (unchanged).
+
+        Returns
+        -------
+        bool
+            Indicates if the progress was written.
+        """
+        sets = []
+        if n_total is not None:
+            sets.append("proteome.n_total = $n_total")
+        if n_inserted is not None:
+            sets.append("proteome.n_inserted = $n_inserted")
+        if len(sets) == 0:
+            return False
+        query = (
+            "MATCH (proteome:Proteome {tag : $tag}) "
+            "SET " + ", ".join(sets) + " "
+        )
+        self._driver.execute_query(query, tag=tag, n_total=n_total, n_inserted=n_inserted, routing_="w", database_="neo4j")
+        return True
+
+    def get_update_progress(self, tag : str) -> Dict:
+        """Returns the updating state and the insert progress of the proteome.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the proteome.
+
+        Returns
+        -------
+        Dict
+            The updating flag and the insert progress (n_total, n_inserted).
+        """
+        query = (
+            "MATCH (proteome:Proteome {tag : $tag}) "
+            "RETURN {updating : proteome.updating, n_total : proteome.n_total, n_inserted : proteome.n_inserted} "
+        )
+        r = self._driver.execute_query(query_=query, routing_="r", database_="neo4j", result_transformer_=Result.value, tag=tag)
+        if len(r) == 0:
+            return {"updating" : False, "n_total" : None, "n_inserted" : None}
+        progress = r[0] if r[0] is not None else {}
+        return {"updating" : bool(progress.get("updating")), "n_total" : progress.get("n_total"), "n_inserted" : progress.get("n_inserted")}
         
 
     def is_custom(self, tag : str) -> bool:

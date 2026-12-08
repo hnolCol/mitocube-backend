@@ -118,6 +118,17 @@ def get_proteome_by_tag(proteome_tag : str, user : UserModel = Depends(get_user_
         raise HTTPException(status_code=404, detail="Proteome not found.")
     return db.proteomes.get_text(tag=proteome_tag)
 
+@router.get("/{proteome_tag}/update_progress", response_model=Dict)
+def get_proteome_update_progress(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:
+    """Returns the updating state of the proteome and the progress of a running insert.
+    The progress (n_inserted of n_total entries) refers to the insertion of the
+    proteome entries into the database which dominates the runtime compared to
+    the download from Uniprot. The counters are null while the proteome is not
+    being updated or while the download is still in progress."""
+    if not db.proteomes.exists(tag=proteome_tag):
+        raise HTTPException(status_code=404, detail="Proteome not found.")
+    return db.proteomes.get_update_progress(tag=proteome_tag)
+
 @router.get("/{proteome_tag}/is_updating", response_model=bool)
 def get_proteome_state(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> bool:
     "Returns the proteome state (e.g. is updating or ready) for the given proteome tag."
