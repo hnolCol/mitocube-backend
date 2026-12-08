@@ -18,8 +18,9 @@ from io import StringIO
 
 def _get_with_retries(url : str, params : Dict = None, max_retries : int = 3, timeout : int = 60) -> requests.Response:
     """Performs a GET request with retries and exponential backoff. 
-    Retries on connection errors and Uniprot server errors (5xx). 
-    Client errors (4xx) are raised immediately as they are not transient.
+    Retries on connection errors, Uniprot server errors (5xx) and rate limits
+    (429 Too Many Requests, waiting for the Retry-After header when given).
+    Other client errors (4xx) are raised immediately as they are not transient.
     
     Parameters
     ----------
@@ -41,11 +42,17 @@ def _get_with_retries(url : str, params : Dict = None, max_retries : int = 3, ti
     for attempt in range(max_retries):
         try:
             rr = requests.get(url, params=params, timeout=timeout)
-            if rr.status_code >= 500:
-                rr.raise_for_status()
-            return rr
+            if rr.status_code == 429:
+                retry_after = rr.headers.get("Retry-After")
+                if retry_after is None:
+                    raise requests.exceptions.HTTPError(f"429: Too Many Requests for url: {url}", response=rr)
+                time.sleep(min(float(retry_after), 60))
+            else:
+                if rr.status_code >= 500:
+                    rr.raise_for_status()
+                return rr
         except requests.exceptions.HTTPError as e:
-            if 400 <= e.response.status_code < 500:
+            if e.response is not None and 400 <= e.response.status_code < 500 and e.response.status_code != 429:
                 raise e
             last_error = e
         except requests.exceptions.RequestException as e:
@@ -126,6 +133,9 @@ def download_proteome_annotations(annotationUrl : str,
                 accessions_chunk = accessions[accession_start : accession_start + accession_chunk_size]
                 uniprot_query = "(" + " OR ".join(f"accession:{accession}" for accession in accessions_chunk) + ")"
                 apiParams = apiParamModel(query=uniprot_query)
+                #the accession chunks are requested back to back - a short pause
+                #avoids running into the Uniprot API rate limit (429).
+                time.sleep(1)
                 rr = _get_with_retries(annotationUrl, params=apiParams.model_dump())
                 rr.raise_for_status()
                 pages.append(tsv_string_to_dataframe(gzip.decompress(rr.content)))
