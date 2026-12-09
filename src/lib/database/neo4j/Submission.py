@@ -936,7 +936,16 @@ class Neo4JSubmissions(SubmissionsABC):
                 r.created_at = timestamp(),
                 r.score = q.score,
                 r.retention_time = CASE WHEN q.rt IS NOT NULL THEN q.rt ELSE r.retention_time END,
-                r.ion_mobility = CASE WHEN q.im IS NOT NULL THEN q.im ELSE r.ion_mobility END
+                r.ion_mobility = CASE WHEN q.im IS NOT NULL THEN q.im ELSE r.ion_mobility END,
+                p.sequence = coalesce(p.sequence, q.tag),
+                p.charge = coalesce(p.charge, q.charge)
+            WITH p, q, r
+            CALL (p, q) {{
+                WITH p, q
+                WHERE q.protein_group_tag IS NOT NULL
+                MATCH (pg:ProteinGroup {{tag: q.protein_group_tag}})
+                MERGE (pg)-[:HAS_PRECURSOR]->(p)
+            }}
             RETURN count(r) AS created
         }} IN TRANSACTIONS OF {transaction_batch_size} ROWS
         RETURN sum(created) AS total
