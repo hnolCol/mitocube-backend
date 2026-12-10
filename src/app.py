@@ -54,6 +54,7 @@ from routers.instruments import instruments
 #from routers.filter import filter
 from routers.annotations import permissions as annotation_permissions
 from routers.annotations import annotations
+from routers.annotations import kegg_pathways as annotation_kegg_pathways
 from routers.rc import rc
 from routers.proteomes import proteomes
 from routers.news import news 
@@ -145,6 +146,7 @@ router_sources = [policy_permissions,
                   instruments,
                   annotation_permissions,
                   annotations, 
+                  annotation_kegg_pathways, 
                   rc, 
                   proteomes, 
                   news_permissions,
