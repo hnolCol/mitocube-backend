@@ -123,15 +123,21 @@ def step_proteomes(args, ctx):
 
 
 def step_annotations(args, ctx):
-    """Add MitoCarta annotations (requires --setup_database for the lead user)."""
-    if not (args.setup_database and args.mitocarta_annotations):
-        return
+    """Add MitoCarta and KEGG pathway annotations (requires --setup_database for the lead user)."""
     lead_user = ctx.get("lead_user") or DB.users.get_lead_user()
-    DB.annotations._utils_insert_from_file(
-        file_path=os.path.join(args.resources_path, "annotations", "MitoCarta", "annotations.json"),
-        folder_path=os.path.join(args.resources_path, "annotations"),
-        user_tag=lead_user,
-    )
+    if args.setup_database and args.mitocarta_annotations:
+        DB.annotations._utils_insert_from_file(
+            file_path=os.path.join(args.resources_path, "annotations", "MitoCarta", "annotations.json"),
+            folder_path=os.path.join(args.resources_path, "annotations"),
+            user_tag=lead_user,
+        )
+    if args.kegg_pathways:
+        from setup_utils.kegg_pathways_import import run as run_kegg_pathways_import
+        run_kegg_pathways_import(
+            resources_path=args.resources_path,
+            user_tag=lead_user,
+            db=DB,
+        )
 
 
 def step_genotypes(args, ctx):
@@ -208,6 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Path to users.json for user migration.")
     parser.add_argument("--mitocarta_annotations", action="store_true",
                         help="Add MitoCarta annotations. Not for production use.")
+    parser.add_argument("--kegg_pathways", action="store_true",
+                        help="Download KEGG pathways for all UniProt proteomes in the database "
+                             "and insert them as per-proteome annotation groups.")
     parser.add_argument("--reviewed_proteins_only", action="store_true",
                         help="Only add reviewed proteins when adding UniProt proteomes.")
     parser.add_argument("--external_resources_xl", action="store_true",
