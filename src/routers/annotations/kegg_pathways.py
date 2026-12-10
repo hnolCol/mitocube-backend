@@ -77,20 +77,20 @@ def update_kegg_pathways(background_task: BackgroundTasks, proteome_tag: Optiona
         if _update_running:
             raise HTTPException(status_code=409, detail="A KEGG pathway annotation update is already running. Please try again later.")
         _update_running = True
-    background_task.add_task(_update_kegg_pathways_task, proteome_tags=proteome_tags, user_tag=user.tag)
+    background_task.add_task(_update_kegg_pathways_task, proteome_tags=proteome_tags, user_tag=user.tag, db=db)
     return {
         "message": f"The KEGG pathway annotations for proteome(s) {', '.join(proteome_tags)} are being updated in the background.",
         "proteome_tags": proteome_tags,
     }
 
 
-async def _update_kegg_pathways_task(proteome_tags: List[str], user_tag: str):
+async def _update_kegg_pathways_task(proteome_tags: List[str], user_tag: str, db: DatabaseABC):
     """Downloads the KEGG pathways for the given proteomes and inserts them as
     annotation groups. Runs as a background task so that long downloads are not
     killed by the server (e.g. gunicorn) request timeout.
     """
     global _update_running
-    db: DatabaseABC = Database.DB()
+    
     try:
         await run_in_threadpool(
             run_kegg_pathways_import,
@@ -100,6 +100,7 @@ async def _update_kegg_pathways_task(proteome_tags: List[str], user_tag: str):
             db=db,
         )
     except Exception as e:
+        print(e)
         print(f"There was an error when updating the KEGG pathway annotations for proteomes {proteome_tags}: {e}")
     finally:
         with _update_lock:
