@@ -374,6 +374,7 @@ def nx_to_indexed_graph_with_layout(
         nodes.append({
             "tag": node,
             "type": attrs.get("type", "unknown"),
+            "text": attrs.get("text"),
             "x": float(x),
             "y": float(y),
         })
@@ -429,6 +430,7 @@ def nx_to_indexed_graph_with_layout2(
         nodes.append({
             "tag": node,
             "type": attrs.get("type", "unknown"),
+            "text": attrs.get("text"),
             "x": float(x),
             "y": float(y)
         })
@@ -484,6 +486,7 @@ def get_annotation_network(submission_tag : str, annotation_group_tag : str = No
     if db.annotation_groups.exists(tag = annotation_group_tag):
         annotation_tags = db.annotation_groups.get_annotations(group_tag = annotation_group_tag)
         graph_data = []
+        annotation_texts = {}
         for annotation_tag in annotation_tags:
             if db.annotations.exists(tag = annotation_tag): 
                 if db.annotations.count_proteins(tag = annotation_tag) >= min_proteins:
@@ -496,10 +499,14 @@ def get_annotation_network(submission_tag : str, annotation_group_tag : str = No
                         if show_quantified_proteins_only:
                             protein_tags = isin[isin].index.tolist()
                             
+                        annotation_texts[annotation_tag] = db.annotations.get_text(tag = annotation_tag)
                         graph_data.append((annotation_tag, protein_tags))
         if len(graph_data) == 0:
             raise HTTPException(status_code=404, detail="No annotations found for this submission with the given parameters. Or none of the proteins in the annotations are quantified in this submission.")
         G = make_graph(graph_data)
+        #attach the annotation texts (e.g. pathway names) to the annotation nodes
+        #so the frontend can label them without extra requests
+        nx.set_node_attributes(G, annotation_texts, "text")
         result = nx_to_indexed_graph_with_layout(
                 G,
                 center_type="annotation",   # or center_nodes=["Pathway_A", "Pathway_B"]
