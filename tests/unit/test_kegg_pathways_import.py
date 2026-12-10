@@ -3,11 +3,28 @@ import pandas as pd
 from setup_utils.kegg_pathways_import import (
     build_pathway_frame,
     is_metabolic_pathway,
+    parse_genome_organism_list,
     parse_pathway_gene_links,
     parse_pathway_list,
     parse_reference_pathway_list,
     parse_uniprot_conversion,
 )
+
+
+def test_parse_genome_organism_list():
+    text = (
+        "T01001\thsa; Homo sapiens (human)\n"
+        "T01002\tmmu; Mus musculus (house mouse)\n"
+        "T01003\trno; Rattus norvegicus (rat)\n"
+        "T00030\tdme; Drosophila melanogaster (fruit fly)\n"
+    )
+    organisms = parse_genome_organism_list(text)
+    assert organisms == {
+        "hsa": "Homo sapiens (human)",
+        "mmu": "Mus musculus (house mouse)",
+        "rno": "Rattus norvegicus (rat)",
+        "dme": "Drosophila melanogaster (fruit fly)",
+    }
 
 
 def test_parse_reference_pathway_list():
