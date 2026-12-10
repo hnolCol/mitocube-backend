@@ -479,7 +479,10 @@ def get_annotation_network(submission_tag : str, annotation_group_tag : str = No
     
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
     if not db.submissions.quantification_exists(tag = submission_tag, type = "proteins"): raise HTTPException(status_code=404, detail="No quantification data found for this submission.")
-    cache_key = db_cache_runtime.make_cache_key(key_data = ["db.submission.get_network",submission_tag, annotation_group_tag, show_quantified_proteins_only, min_proteins])  
+    #the cache key is versioned: entries written before the annotation texts (pathway names)
+    #were attached to the network nodes must not be served anymore, otherwise e.g. the KEGG
+    #pathway background labels would be missing until the old entries expire
+    cache_key = db_cache_runtime.make_cache_key(key_data = ["db.submission.get_network_v2",submission_tag, annotation_group_tag, show_quantified_proteins_only, min_proteins])  
     cached_result =  db_cache_runtime.get(cache_key)
     if cached_result is not None:
         return cached_result
