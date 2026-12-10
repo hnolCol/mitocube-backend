@@ -89,7 +89,7 @@ def test_is_metabolic_pathway():
 
 
 def test_build_pathway_frame():
-    pathways = {"hsa00010": "Glycolysis / Gluconeogenesis", "hsa03010": "Ribosome"}
+    pathways = {"hsa00010": "Glycolysis / Gluconeogenesis", "hsa03010": "Ribosome", "hsa00020": "Citrate cycle (TCA cycle)"}
     links = [
         ("hsa:124", "hsa00010"),
         ("hsa:125", "hsa00010"),
@@ -104,13 +104,17 @@ def test_build_pathway_frame():
         "hsa:127": ["Q99999"],
         "hsa:128": ["Q88888"],
     }
-    reference_pathways = {"map00020": "Citrate cycle (TCA cycle)"}
+    reference_pathways = {
+        "map00010": "Glycolysis / Gluconeogenesis",
+        "map00020": "Citrate cycle (TCA cycle)",
+    }
     df = build_pathway_frame(
         pathways, links, kegg_to_uniprot, metabolism_only=True,
         reference_pathways=reference_pathways,
     )
     expected = pd.DataFrame(
         {
+            "KEGG": ["map00010", "map00010", "map00010", "map00020"],
             "Pathway": [
                 "Glycolysis / Gluconeogenesis",
                 "Glycolysis / Gluconeogenesis",
@@ -119,9 +123,23 @@ def test_build_pathway_frame():
             ],
             "UniProt": ["A4Z6T7", "P00533", "P04217", "Q99999"],
         },
-        columns=["Pathway", "UniProt"],
+        columns=["KEGG", "Pathway", "UniProt"],
     )
     pd.testing.assert_frame_equal(df, expected)
 
     df_all = build_pathway_frame(pathways, links, kegg_to_uniprot, metabolism_only=False)
-    assert df_all["Pathway"].nunique() == 2
+    assert df_all["Pathway"].nunique() == 3
+
+
+def test_build_pathway_frame_prefers_reference_names():
+    pathways = {"hsa00010": "Glycolysis / Gluconeogenesis - Homo sapiens (human)"}
+    links = [("hsa:124", "hsa00010")]
+    kegg_to_uniprot = {"hsa:124": ["P04217"]}
+    reference_pathways = {"map00010": "Glycolysis / Gluconeogenesis"}
+    df = build_pathway_frame(
+        pathways, links, kegg_to_uniprot, metabolism_only=True,
+        reference_pathways=reference_pathways,
+    )
+    assert df.iloc[0]["KEGG"] == "map00010"
+    assert df.iloc[0]["Pathway"] == "Glycolysis / Gluconeogenesis"
+    assert df.iloc[0]["UniProt"] == "P04217"

@@ -6,16 +6,21 @@ For every UniProt reference proteome in the database (e.g. UP000005640) the
 script resolves the matching KEGG organism code (e.g. hsa), downloads the
 organism's pathway list, the gene->pathway links and the gene->UniProt
 conversion from the KEGG REST API, and writes one TSV per proteome into
-``<resources_path>/annotations/KEGG/<proteome_tag>/``. Each pathway becomes an
-annotation of an annotation group named ``KEGG Pathways (<species>)``; the
-protein tags are the UniProt accessions (the Protein tags in the database),
-filtered to the proteins present in the respective proteome.
+``<resources_path>/annotations/KEGG/<proteome_tag>/``.
 
-The generated config JSON is compatible with
-``Annotations._utils_insert_from_file`` so the insertion reuses the same
-machinery as the MitoCarta import (deterministic annotation group tags via
-``create_hierarchical_hash``). Note that, like the MitoCarta import, re-running
-the insert adds a fresh set of annotation nodes under the same group.
+All species pool into a single annotation group ``KEGG Pathways`` with one
+annotation per KEGG reference pathway (e.g. ``map00010`` Glycolysis /
+Gluconeogenesis), keyed by the reference pathway name; the annotation protein
+links are the UniProt accessions (the Protein tags in the database), filtered
+to the proteins present in the respective proteome. Because organism
+pathway ids are instances of shared reference maps (``hsa00010`` and
+``mmu00010`` are both ``map00010``), the annotations pool the proteins of all
+species; proteome specificity is resolved by the database layer (only known
+proteins are linked) and by the analysis views (only proteins quantified in a
+submission are shown). Insertion is an upsert via
+``Annotations.merge_annotation``: refreshing a proteome replaces that
+proteome's protein links and preserves the links of other proteomes, and
+re-running does not duplicate annotations.
 
 Usage (from the src directory):
 
@@ -29,7 +34,6 @@ files, ``--insert_only`` inserts previously downloaded files without
 downloading again.
 """
 import argparse
-import json
 import os
 import re
 import sys
@@ -38,11 +42,14 @@ from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from config.models.annotations.annotations import AnnotationGroupsModel, AnnotationsModel
 from services.annotations.uniprot import _get_with_retries
+from services.encryption import create_hierarchical_hash
 
 KEGG_REST_URL = "https://rest.kegg.jp"
 UNIPROT_SEARCH_URL = "https://rest.uniprot.org/uniprotkb/search"
 UNIPROT_PROTEOME_TAG_PATTERN = re.compile(r"^UP\d{6,9}$")
+KEGG_ANNOTATION_GROUP_TEXT = "KEGG Pathways"
 KEGG_SOURCE = "KEGG"
 KEGG_ANNOTATION_GROUP_URL = "https://www.genome.jp/kegg/pathway.html"
 PATHWAY_DIGITS_PATTERN = re.compile(r"(\d{5})$")
@@ -246,9 +253,12 @@ def build_pathway_frame(
     Returns
     -------
     pd.DataFrame
-        Table with the columns ``Pathway`` and ``UniProt`` with one row per
-        (pathway, protein) pair. Pathways without a resolvable name are
-        skipped so that annotations always carry the real pathway name.
+        Table with the columns ``KEGG`` (the reference pathway id, e.g.
+        ``map00010``), ``Pathway`` (the pathway name, preferring the reference
+        pathway name so annotations of different species pool under the same
+        text) and ``UniProt`` with one row per (pathway, protein) pair.
+        Pathways without a resolvable name are skipped so that annotations
+        always carry the real pathway name.
     """
     pathway_to_uniprots: Dict[str, set] = defaultdict(set)
     for gene, pathway_id in links:
@@ -257,19 +267,27 @@ def build_pathway_frame(
         pathway_to_uniprots[pathway_id].update(kegg_to_uniprot.get(gene, []))
     rows = []
     for pathway_id in sorted(pathway_to_uniprots):
-        name = pathways.get(pathway_id)
-        if name is None and reference_pathways is not None:
-            match = PATHWAY_DIGITS_PATTERN.search(pathway_id)
-            if match is not None:
-                name = reference_pathways.get("map" + match.group(1))
+        match = PATHWAY_DIGITS_PATTERN.search(pathway_id)
+        if match is None:
+            continue
+        map_id = "map" + match.group(1)
+        name = None
+        if reference_pathways is not None:
+            name = reference_pathways.get(map_id)
+        if name is None:
+            name = pathways.get(pathway_id)
         if name is None:
             continue
         for uniprot in sorted(pathway_to_uniprots[pathway_id]):
-            rows.append({"Pathway": name, "UniProt": uniprot})
-    return pd.DataFrame(rows, columns=["Pathway", "UniProt"])
+            rows.append({"KEGG": map_id, "Pathway": name, "UniProt": uniprot})
+    return pd.DataFrame(rows, columns=["KEGG", "Pathway", "UniProt"])
 
 
-def download_pathway_frame(organism: str, metabolism_only: bool = True) -> pd.DataFrame:
+def download_pathway_frame(
+    organism: str,
+    metabolism_only: bool = True,
+    reference_pathways: Optional[Dict[str, str]] = None,
+) -> pd.DataFrame:
     """Downloads all KEGG data for an organism and builds the annotation table.
 
     Parameters
@@ -278,17 +296,20 @@ def download_pathway_frame(organism: str, metabolism_only: bool = True) -> pd.Da
         The KEGG organism code, e.g. ``hsa``.
     metabolism_only : bool, optional
         Whether to keep only metabolic pathways, by default True.
+    reference_pathways : Optional[Dict[str, str]], optional
+        Reference pathway id to name mapping (from
+        ``parse_reference_pathway_list``). Downloaded when omitted so the
+        annotations use the (species-independent) reference pathway names.
 
     Returns
     -------
     pd.DataFrame
-        Table with the columns ``Pathway`` and ``UniProt``.
+        Table with the columns ``KEGG``, ``Pathway`` and ``UniProt``.
     """
     pathways = parse_pathway_list(fetch_text(f"/list/pathway/{organism}"), organism)
     links = parse_pathway_gene_links(fetch_text(f"/link/pathway/{organism}"), organism)
     kegg_to_uniprot = parse_uniprot_conversion(fetch_text(f"/conv/uniprot/{organism}"), organism)
-    reference_pathways = None
-    if any(pathway_id not in pathways for _, pathway_id in links):
+    if reference_pathways is None:
         reference_pathways = parse_reference_pathway_list(fetch_text("/list/pathway"))
     return build_pathway_frame(
         pathways,
@@ -386,17 +407,16 @@ def list_organisms() -> Dict[str, str]:
     return parse_genome_organism_list(fetch_text("/list/genome"))
 
 
-def write_resources(df: pd.DataFrame, proteome_tag: str, species_name: str, kegg_folder: str) -> str:
-    """Writes the pathway TSV and the annotation group config for a proteome.
+def write_resources(df: pd.DataFrame, proteome_tag: str, kegg_folder: str) -> str:
+    """Writes the pathway TSV for a proteome.
 
     Parameters
     ----------
     df : pd.DataFrame
-        The pathway annotation table (columns ``Pathway`` and ``UniProt``).
+        The pathway annotation table (columns ``KEGG``, ``Pathway`` and
+        ``UniProt``).
     proteome_tag : str
         The UniProt proteome tag, e.g. ``UP000005640``.
-    species_name : str
-        The species name used in the annotation group text.
     kegg_folder : str
         Path to the KEGG resources folder
         (``<resources_path>/annotations/KEGG``).
@@ -404,36 +424,125 @@ def write_resources(df: pd.DataFrame, proteome_tag: str, species_name: str, kegg
     Returns
     -------
     str
-        The path of the written config JSON, ready for
-        ``Annotations._utils_insert_from_file``.
+        The path of the written TSV, ready for ``read_resources``.
     """
     folder = os.path.join(kegg_folder, proteome_tag)
     os.makedirs(folder, exist_ok=True)
-    df.to_csv(os.path.join(folder, "pathways.tsv"), sep="\t", index=False)
-    config = {
-        "groups": [
-            {
-                "annotation_group": {
-                    "text": f"KEGG Pathways ({species_name})",
-                    "description": f"KEGG pathway annotations for {species_name} "
-                                    f"(UniProt proteome {proteome_tag}).",
-                    "source": KEGG_SOURCE,
-                    "url": KEGG_ANNOTATION_GROUP_URL,
-                },
-                "annotations": [
-                    {
-                        "file_path": os.path.join(proteome_tag, "pathways.tsv"),
-                        "annotation_text_column": "Pathway",
-                        "protein_tag_column": "UniProt",
-                    }
-                ],
-            }
-        ]
+    tsv_path = os.path.join(folder, "pathways.tsv")
+    df.to_csv(tsv_path, sep="\t", index=False)
+    return tsv_path
+
+
+def read_resources(proteome_tag: str, kegg_folder: str) -> pd.DataFrame:
+    """Reads the pathway TSV of a proteome written by ``write_resources``.
+
+    Parameters
+    ----------
+    proteome_tag : str
+        The UniProt proteome tag, e.g. ``UP000005640``.
+    kegg_folder : str
+        Path to the KEGG resources folder
+        (``<resources_path>/annotations/KEGG``).
+
+    Returns
+    -------
+    pd.DataFrame
+        The pathway annotation table (columns ``KEGG``, ``Pathway`` and
+        ``UniProt``).
+    """
+    tsv_path = os.path.join(kegg_folder, proteome_tag, "pathways.tsv")
+    return pd.read_csv(tsv_path, sep="\t")
+
+
+def annotation_description(map_id: str, name: str) -> str:
+    """Builds the annotation description of a KEGG pathway.
+
+    Parameters
+    ----------
+    map_id : str
+        The KEGG reference pathway id, e.g. ``map00010``.
+    name : str
+        The pathway name.
+
+    Returns
+    -------
+    str
+        The description including the KEGG reference pathway id.
+    """
+    return f"KEGG metabolic pathway {name} ({map_id})"
+
+
+def merge_annotation_group(db, user_tag: str) -> str:
+    """Creates the pooled KEGG pathway annotation group if needed.
+
+    The group is shared by all species; pathway annotations are matched by
+    text within the group and pool the proteins of all species. Proteome
+    specificity is resolved by the database layer, which only links proteins
+    that exist and by the analysis views, which only show proteins quantified
+    in the respective submission.
+
+    Parameters
+    ----------
+    db
+        The database facade.
+    user_tag : str
+        The user tag attributed to the annotation group.
+
+    Returns
+    -------
+    str
+        The annotation group tag.
+    """
+    group = {
+        "text": KEGG_ANNOTATION_GROUP_TEXT,
+        "description": "Metabolic pathway annotations from KEGG, pooled across species.",
+        "source": KEGG_SOURCE,
+        "url": KEGG_ANNOTATION_GROUP_URL,
     }
-    config_path = os.path.join(folder, "kegg_pathways.json")
-    with open(config_path, "w", encoding="utf-8") as file:
-        json.dump(config, file, indent=2)
-    return config_path
+    group_tag = create_hierarchical_hash(group)
+    db.annotation_groups.insert(
+        annotationgroup=AnnotationGroupsModel(tag=group_tag, **group),
+        user_tag=user_tag,
+    )
+    return group_tag
+
+
+def merge_pathway_annotations(df: pd.DataFrame, db, group_tag: str, proteome_tag: str) -> int:
+    """Upserts the pathway annotations of one proteome into the pooled group.
+
+    Each pathway becomes one annotation (matched by text within the group).
+    The protein links of the given proteome are replaced; protein links of
+    other proteomes are preserved.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The pathway annotation table (columns ``KEGG``, ``Pathway`` and
+        ``UniProt``).
+    db
+        The database facade.
+    group_tag : str
+        The annotation group tag.
+    proteome_tag : str
+        The UniProt proteome tag whose protein links are refreshed.
+
+    Returns
+    -------
+    int
+        The number of annotations upserted.
+    """
+    n_annotations = 0
+    for (map_id, name), group in df.groupby(["KEGG", "Pathway"], sort=True):
+        annotation = AnnotationsModel(
+            text=name,
+            description=annotation_description(map_id, name),
+            source=KEGG_SOURCE,
+            protein_tags=sorted(set(group["UniProt"])),
+            group_tag=group_tag,
+        )
+        db.annotations.merge_annotation(annotation=annotation, proteome_tag=proteome_tag)
+        n_annotations += 1
+    return n_annotations
 
 
 def filter_to_proteome(df: pd.DataFrame, db, proteome_tag: str) -> pd.DataFrame:
@@ -520,6 +629,10 @@ def run(
     except Exception as e:
         print(f"Could not fetch the KEGG organism list ({e}); using organism codes as species names.")
         kegg_organisms = {}
+    group_tag = None
+    if insert:
+        group_tag = merge_annotation_group(db=db, user_tag=user_tag)
+        print(f"Annotation group '{KEGG_ANNOTATION_GROUP_TEXT}' ({group_tag}) ready.")
     failed_proteome_tags = []
     for proteome_tag in proteome_tags:
         try:
@@ -533,6 +646,7 @@ def run(
                 insert=insert,
                 db=db,
                 user_tag=user_tag,
+                group_tag=group_tag,
             )
         except Exception as e:
             failed_proteome_tags.append(proteome_tag)
@@ -551,8 +665,10 @@ def _run_for_proteome(
     insert: bool,
     db,
     user_tag: Optional[str],
+    group_tag: Optional[str],
 ) -> None:
-    """Downloads and/or inserts the KEGG pathway annotations for one proteome.
+    """Downloads and/or upserts the KEGG pathway annotations for one proteome
+    into the pooled annotation group.
 
     Parameters
     ----------
@@ -569,14 +685,16 @@ def _run_for_proteome(
     download : bool
         Whether to download the KEGG data.
     insert : bool
-        Whether to insert the annotation groups into the database.
+        Whether to upsert the annotations into the database.
     db
         The database facade.
     user_tag : Optional[str]
-        The user tag attributed to the annotation groups.
+        The user tag attributed to the annotation group.
+    group_tag : Optional[str]
+        The pooled annotation group tag.
     """
     proteome_folder = os.path.join(kegg_folder, proteome_tag)
-    config_path = os.path.join(proteome_folder, "kegg_pathways.json")
+    tsv_path = os.path.join(proteome_folder, "pathways.tsv")
     if download:
         organism = resolve_kegg_organism(proteome_tag)
         if organism is None:
@@ -585,27 +703,29 @@ def _run_for_proteome(
         if organisms is not None and organism not in organisms:
             print(f"Skipping {proteome_tag}: KEGG organism '{organism}' not selected.")
             return
-        print(f"Downloading KEGG pathways for {proteome_tag} ({organism})...")
+        species_name = kegg_organisms.get(organism, organism)
+        print(f"Downloading KEGG pathways for {proteome_tag} ({organism}, {species_name})...")
         df = download_pathway_frame(organism, metabolism_only=metabolism_only)
         if insert:
             df = filter_to_proteome(df, db, proteome_tag)
         if df.empty:
             print(f"Skipping {proteome_tag}: no pathway proteins found.")
             return
-        species_name = kegg_organisms.get(organism, organism)
         os.makedirs(proteome_folder, exist_ok=True)
-        config_path = write_resources(df, proteome_tag, species_name, kegg_folder)
-        print(f"  {len(df)} rows, {df['Pathway'].nunique()} pathways -> {config_path}")
+        tsv_path = write_resources(df, proteome_tag, kegg_folder)
+        print(f"  {len(df)} rows, {df['Pathway'].nunique()} pathways -> {tsv_path}")
     if insert:
-        if not os.path.exists(config_path):
-            print(f"Skipping {proteome_tag}: {config_path} not found. Run without --insert_only first.")
+        if not os.path.exists(tsv_path):
+            print(f"Skipping {proteome_tag}: {tsv_path} not found. Run without --insert_only first.")
             return
-        db.annotations._utils_insert_from_file(
-            file_path=config_path,
-            folder_path=kegg_folder,
-            user_tag=user_tag,
+        df = read_resources(proteome_tag, kegg_folder)
+        n_annotations = merge_pathway_annotations(
+            df=df,
+            db=db,
+            group_tag=group_tag,
+            proteome_tag=proteome_tag,
         )
-        print(f"  Inserted annotation group for {proteome_tag}.")
+        print(f"  Upserted {n_annotations} pathway annotations for {proteome_tag}.")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
