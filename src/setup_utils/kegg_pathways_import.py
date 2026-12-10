@@ -338,8 +338,15 @@ def resolve_kegg_organism(proteome_tag: str) -> Optional[str]:
     return None
 
 
-def list_organisms() -> Dict[str, str]:
-    """Lists all KEGG organisms.
+def parse_genome_organism_list(text: str) -> Dict[str, str]:
+    """Parses the KEGG ``list/genome`` response.
+
+    Rows look like ``T01001\thsa; Homo sapiens (human)``.
+
+    Parameters
+    ----------
+    text : str
+        The plain text response.
 
     Returns
     -------
@@ -348,11 +355,35 @@ def list_organisms() -> Dict[str, str]:
         (e.g. ``Homo sapiens (human)``).
     """
     organisms: Dict[str, str] = {}
-    for line in fetch_text("/list/organism").strip().splitlines():
+    for line in text.strip().splitlines():
         parts = line.split("\t")
-        if len(parts) >= 3:
-            organisms[parts[1].strip()] = parts[2].strip()
+        if len(parts) < 2:
+            continue
+        entry = parts[1].strip()
+        if "; " not in entry:
+            continue
+        code, name = entry.split("; ", 1)
+        code = code.strip()
+        name = name.strip()
+        if code and name:
+            organisms[code] = name
     return organisms
+
+
+def list_organisms() -> Dict[str, str]:
+    """Lists all KEGG organisms.
+
+    Uses the ``list/genome`` endpoint. The ``list/organism`` endpoint is
+    documented by KEGG but rejected with HTTP 400 for some clients, so it is
+    not used.
+
+    Returns
+    -------
+    Dict[str, str]
+        Mapping of KEGG organism codes (e.g. ``hsa``) to species names
+        (e.g. ``Homo sapiens (human)``).
+    """
+    return parse_genome_organism_list(fetch_text("/list/genome"))
 
 
 def write_resources(df: pd.DataFrame, proteome_tag: str, species_name: str, kegg_folder: str) -> str:
@@ -484,39 +515,97 @@ def run(
                 raise ValueError("No lead user found in the database. Provide --user_tag.")
     organisms = set(organisms) if organisms else None
     kegg_folder = os.path.join(resources_path, "annotations", "KEGG")
-    kegg_organisms = list_organisms()
+    try:
+        kegg_organisms = list_organisms()
+    except Exception as e:
+        print(f"Could not fetch the KEGG organism list ({e}); using organism codes as species names.")
+        kegg_organisms = {}
+    failed_proteome_tags = []
     for proteome_tag in proteome_tags:
-        proteome_folder = os.path.join(kegg_folder, proteome_tag)
-        config_path = os.path.join(proteome_folder, "kegg_pathways.json")
-        if download:
-            organism = resolve_kegg_organism(proteome_tag)
-            if organism is None:
-                print(f"Skipping {proteome_tag}: no KEGG cross-references in UniProt.")
-                continue
-            if organisms is not None and organism not in organisms:
-                print(f"Skipping {proteome_tag}: KEGG organism '{organism}' not selected.")
-                continue
-            print(f"Downloading KEGG pathways for {proteome_tag} ({organism})...")
-            df = download_pathway_frame(organism, metabolism_only=metabolism_only)
-            if insert:
-                df = filter_to_proteome(df, db, proteome_tag)
-            if df.empty:
-                print(f"Skipping {proteome_tag}: no pathway proteins found.")
-                continue
-            species_name = kegg_organisms.get(organism, organism)
-            os.makedirs(proteome_folder, exist_ok=True)
-            config_path = write_resources(df, proteome_tag, species_name, kegg_folder)
-            print(f"  {len(df)} rows, {df['Pathway'].nunique()} pathways -> {config_path}")
-        if insert:
-            if not os.path.exists(config_path):
-                print(f"Skipping {proteome_tag}: {config_path} not found. Run without --insert_only first.")
-                continue
-            db.annotations._utils_insert_from_file(
-                file_path=config_path,
-                folder_path=kegg_folder,
+        try:
+            _run_for_proteome(
+                proteome_tag=proteome_tag,
+                kegg_folder=kegg_folder,
+                kegg_organisms=kegg_organisms,
+                organisms=organisms,
+                metabolism_only=metabolism_only,
+                download=download,
+                insert=insert,
+                db=db,
                 user_tag=user_tag,
             )
-            print(f"  Inserted annotation group for {proteome_tag}.")
+        except Exception as e:
+            failed_proteome_tags.append(proteome_tag)
+            print(f"Error while processing {proteome_tag}: {e}")
+    if failed_proteome_tags:
+        print(f"Finished with errors for proteome(s): {', '.join(failed_proteome_tags)}")
+
+
+def _run_for_proteome(
+    proteome_tag: str,
+    kegg_folder: str,
+    kegg_organisms: Dict[str, str],
+    organisms: Optional[set],
+    metabolism_only: bool,
+    download: bool,
+    insert: bool,
+    db,
+    user_tag: Optional[str],
+) -> None:
+    """Downloads and/or inserts the KEGG pathway annotations for one proteome.
+
+    Parameters
+    ----------
+    proteome_tag : str
+        The UniProt proteome tag.
+    kegg_folder : str
+        Path to the KEGG resources folder.
+    kegg_organisms : Dict[str, str]
+        Mapping of KEGG organism codes to species names.
+    organisms : Optional[set]
+        KEGG organism codes to restrict to, if any.
+    metabolism_only : bool
+        Whether to keep only metabolic pathways.
+    download : bool
+        Whether to download the KEGG data.
+    insert : bool
+        Whether to insert the annotation groups into the database.
+    db
+        The database facade.
+    user_tag : Optional[str]
+        The user tag attributed to the annotation groups.
+    """
+    proteome_folder = os.path.join(kegg_folder, proteome_tag)
+    config_path = os.path.join(proteome_folder, "kegg_pathways.json")
+    if download:
+        organism = resolve_kegg_organism(proteome_tag)
+        if organism is None:
+            print(f"Skipping {proteome_tag}: no KEGG cross-references in UniProt.")
+            return
+        if organisms is not None and organism not in organisms:
+            print(f"Skipping {proteome_tag}: KEGG organism '{organism}' not selected.")
+            return
+        print(f"Downloading KEGG pathways for {proteome_tag} ({organism})...")
+        df = download_pathway_frame(organism, metabolism_only=metabolism_only)
+        if insert:
+            df = filter_to_proteome(df, db, proteome_tag)
+        if df.empty:
+            print(f"Skipping {proteome_tag}: no pathway proteins found.")
+            return
+        species_name = kegg_organisms.get(organism, organism)
+        os.makedirs(proteome_folder, exist_ok=True)
+        config_path = write_resources(df, proteome_tag, species_name, kegg_folder)
+        print(f"  {len(df)} rows, {df['Pathway'].nunique()} pathways -> {config_path}")
+    if insert:
+        if not os.path.exists(config_path):
+            print(f"Skipping {proteome_tag}: {config_path} not found. Run without --insert_only first.")
+            return
+        db.annotations._utils_insert_from_file(
+            file_path=config_path,
+            folder_path=kegg_folder,
+            user_tag=user_tag,
+        )
+        print(f"  Inserted annotation group for {proteome_tag}.")
 
 
 def main(argv: Optional[List[str]] = None) -> None:
