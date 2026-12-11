@@ -989,6 +989,42 @@ hybrid key exchange is available without backports.
      invalidates existing sessions and share links.
 4. **Certificates**: re-issue with certbot on the new host; the PQ protection is
    in the TLS key exchange, not the certificate, so RSA/ECDSA certs work unchanged.
+5. **App service**: serve the backend via the systemd unit in [Step 7](#step-7-configure-systemd-service)
+   (`deploy.py` launches uvicorn using `UVICORN_HOST`/`UVICORN_PORT`/`UVICORN_WORKERS`;
+   keep the port matching the nginx `upstream` block).
+6. **Neo4j in Docker, restored from a dump**: run the same Neo4j image version as the
+   old server (`neo4j:5.26.26`, see `src/setup_utils/neo4j.md` — the backend needs
+   the APOC and GDS plugins, e.g. `apoc.util.md5`):
+   ```bash
+   # Start Neo4j (same version as the old host; password from .env)
+   sudo docker run -d \
+       --name neo4j-server \
+       -p 7474:7474 -p 7687:7687 \
+       -v ~/neo4j/data:/data \
+       -v ~/neo4j/plugins:/plugins \
+       -v ~/neo4j/logs:/logs \
+       -v ~/neo4j/import:/import \
+       -v ~/neo4j/backup:/backup \
+       --env NEO4J_AUTH=neo4j/<password-from-.env> \
+       --env NEO4J_PLUGINS='["apoc", "graph-data-science"]' \
+       --env NEO4J_dbms_security_procedures_unrestricted='apoc.*,gds.*' \
+       --env NEO4J_dbms_security_procedures_allowlist='apoc.*,gds.*' \
+       neo4j:5.26.26
+
+   # On the old host the dump was made with:
+   #   docker exec neo4j-server neo4j-admin database dump neo4j --to-path=/backup --overwrite-destination=true
+
+   # On the new host: load the dump BEFORE first start of the server container
+   sudo docker rm -f neo4j-server
+   sudo docker run --rm \
+       -v ~/neo4j/data:/data \
+       -v ~/neo4j/backup:/backup \
+       --entrypoint neo4j-admin \
+       neo4j:5.26.26 \
+       database load neo4j --from-path=/backup --overwrite-destination=true
+   # then start the server container again with the docker run command above
+   ```
+   Dumps must be loaded with the same Neo4j major version they were dumped from.
 
 ---
 
