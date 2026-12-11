@@ -961,6 +961,37 @@ sudo nano /etc/logrotate.d/mitocube
 
 ---
 
+## Fresh Install on Ubuntu 26.04 (post-quantum TLS + secret migration)
+
+Ubuntu 26.04 ships nginx 1.28+ built against OpenSSL 3.5, so the post-quantum
+hybrid key exchange is available without backports.
+
+1. **Nginx**: use the `listen 443 ssl` block from `nginx.conf.example` (port 80
+   only redirects to HTTPS). TLS 1.3 only, AEAD-only ciphers, HSTS, and
+   `ssl_conf_command Groups X25519MLKEM768:X25519:ECDHE` (ML-KEM-768 + X25519).
+   Keep the `X-Forwarded-For` / `X-Real-IP` proxy headers — login rate limiting
+   depends on them via `TRUSTED_PROXY_IPS`.
+2. **Verify the hybrid group is negotiated** (not just classical X25519):
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   openssl s_client -connect mitocube.age.mpg.de:443 -groups X25519MLKEM768 </dev/null 2>/dev/null | grep -iE "group|kem"
+   ```
+3. **Secrets**: migrate `JWT_KEY`, `JWT_SHARE_KEY`, `MFA_ENCRYPTION_KEY`, the
+   `.env` encryption key, and the Neo4j/MongoDB passwords from the old host via the
+   secret-management flow in `docs/SECRET_MANAGEMENT.md`.
+   - **Do not generate a new `MFA_ENCRYPTION_KEY`**: it is the Fernet key that
+     encrypts every user's TOTP `mfa_secret` in Neo4j
+     (`src/routers/mfa/mfa.py`). A new key makes all stored MFA secrets
+     undecryptable and locks every MFA-enabled user out. Either carry the same
+     key over, re-encrypt all `mfa_secret` values with a new key in a one-off
+     migration script, or force MFA re-enrollment.
+   - Rotating `JWT_KEY` / `JWT_SHARE_KEY` during the move is safe: it only
+     invalidates existing sessions and share links.
+4. **Certificates**: re-issue with certbot on the new host; the PQ protection is
+   in the TLS key exchange, not the certificate, so RSA/ECDSA certs work unchanged.
+
+---
+
 ## Troubleshooting
 
 ### Service Won't Start
