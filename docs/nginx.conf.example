@@ -8,13 +8,52 @@
 # Without "proxy_set_header X-Forwarded-For ..." every user appears to
 # the backend as the nginx IP, and all users share a single login
 # rate-limit budget.
+#
+# TLS notes:
+# - ssl_conf_command Groups requires nginx >= 1.19.4 built against
+#   OpenSSL >= 3.5, which ships the X25519MLKEM768 hybrid group
+#   (ML-KEM-768 + X25519, FIPS 203). Verify with `nginx -V` and
+#   `openssl version`; `nginx -t` will fail on older OpenSSL.
+# - The PQ protection here is in the key exchange, not the certificate:
+#   Let's Encrypt RSA/ECDSA certificates work unchanged.
+# - If OpenSSL 3.5 is not available yet, keep TLSv1.3-only with the
+#   AEAD ciphers below and add the Groups line later.
 
+# Redirect all plain HTTP to HTTPS.
 server {
     listen 80;
     server_name mitocube.age.mpg.de;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name mitocube.age.mpg.de;
+
+    ssl_certificate /etc/letsencrypt/live/mitocube.age.mpg.de/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mitocube.age.mpg.de/privkey.pem;
+
+    # TLS 1.3 only: no legacy protocol downgrade surface.
+    ssl_protocols TLSv1.3;
+
+    # Post-quantum hybrid key exchange first, classical fallbacks after.
+    ssl_conf_command Groups X25519MLKEM768:X25519:ECDHE;
+
+    # AEAD-only cipher suites (TLS 1.3 defaults; listed explicitly for clarity).
+    ssl_prefer_server_ciphers on;
+    ssl_ciphers 'TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256';
+
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    # Security headers.
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
     location / {
         proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
 
         # --- REQUIRED: pass the original client IP to the backend ---
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -23,6 +62,8 @@ server {
 
         # --- recommended for the token endpoints and large payloads ---
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
         client_max_body_size 20m;
         proxy_read_timeout 120s;
     }

@@ -961,6 +961,73 @@ sudo nano /etc/logrotate.d/mitocube
 
 ---
 
+## Fresh Install on Ubuntu 26.04 (post-quantum TLS + secret migration)
+
+Ubuntu 26.04 ships nginx 1.28+ built against OpenSSL 3.5, so the post-quantum
+hybrid key exchange is available without backports.
+
+1. **Nginx**: use the `listen 443 ssl` block from `nginx.conf.example` (port 80
+   only redirects to HTTPS). TLS 1.3 only, AEAD-only ciphers, HSTS, and
+   `ssl_conf_command Groups X25519MLKEM768:X25519:ECDHE` (ML-KEM-768 + X25519).
+   Keep the `X-Forwarded-For` / `X-Real-IP` proxy headers — login rate limiting
+   depends on them via `TRUSTED_PROXY_IPS`.
+2. **Verify the hybrid group is negotiated** (not just classical X25519):
+   ```bash
+   sudo nginx -t && sudo systemctl reload nginx
+   openssl s_client -connect mitocube.age.mpg.de:443 -groups X25519MLKEM768 </dev/null 2>/dev/null | grep -iE "group|kem"
+   ```
+3. **Secrets**: migrate `JWT_KEY`, `JWT_SHARE_KEY`, `MFA_ENCRYPTION_KEY`, the
+   `.env` encryption key, and the Neo4j/MongoDB passwords from the old host via the
+   secret-management flow in `docs/SECRET_MANAGEMENT.md`.
+   - **Do not generate a new `MFA_ENCRYPTION_KEY`**: it is the Fernet key that
+     encrypts every user's TOTP `mfa_secret` in Neo4j
+     (`src/routers/mfa/mfa.py`). A new key makes all stored MFA secrets
+     undecryptable and locks every MFA-enabled user out. Either carry the same
+     key over, re-encrypt all `mfa_secret` values with a new key in a one-off
+     migration script, or force MFA re-enrollment.
+   - Rotating `JWT_KEY` / `JWT_SHARE_KEY` during the move is safe: it only
+     invalidates existing sessions and share links.
+4. **Certificates**: re-issue with certbot on the new host; the PQ protection is
+   in the TLS key exchange, not the certificate, so RSA/ECDSA certs work unchanged.
+5. **App service**: serve the backend via the systemd unit in [Step 7](#step-7-configure-systemd-service)
+   (`deploy.py` launches uvicorn using `UVICORN_HOST`/`UVICORN_PORT`/`UVICORN_WORKERS`;
+   keep the port matching the nginx `upstream` block).
+6. **Neo4j in Docker, restored from a dump**: run the same Neo4j image version as the
+   old server (`neo4j:5.26.26`, see `src/setup_utils/neo4j.md` — the backend needs
+   the APOC and GDS plugins, e.g. `apoc.util.md5`):
+   ```bash
+   # Start Neo4j (same version as the old host; password from .env)
+   sudo docker run -d \
+       --name neo4j-server \
+       -p 7474:7474 -p 7687:7687 \
+       -v ~/neo4j/data:/data \
+       -v ~/neo4j/plugins:/plugins \
+       -v ~/neo4j/logs:/logs \
+       -v ~/neo4j/import:/import \
+       -v ~/neo4j/backup:/backup \
+       --env NEO4J_AUTH=neo4j/<password-from-.env> \
+       --env NEO4J_PLUGINS='["apoc", "graph-data-science"]' \
+       --env NEO4J_dbms_security_procedures_unrestricted='apoc.*,gds.*' \
+       --env NEO4J_dbms_security_procedures_allowlist='apoc.*,gds.*' \
+       neo4j:5.26.26
+
+   # On the old host the dump was made with:
+   #   docker exec neo4j-server neo4j-admin database dump neo4j --to-path=/backup --overwrite-destination=true
+
+   # On the new host: load the dump BEFORE first start of the server container
+   sudo docker rm -f neo4j-server
+   sudo docker run --rm \
+       -v ~/neo4j/data:/data \
+       -v ~/neo4j/backup:/backup \
+       --entrypoint neo4j-admin \
+       neo4j:5.26.26 \
+       database load neo4j --from-path=/backup --overwrite-destination=true
+   # then start the server container again with the docker run command above
+   ```
+   Dumps must be loaded with the same Neo4j major version they were dumped from.
+
+---
+
 ## Troubleshooting
 
 ### Service Won't Start
