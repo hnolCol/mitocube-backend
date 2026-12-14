@@ -149,6 +149,7 @@ class FeatureRanking(object):
             DataFrame containing the computed metrics for each feature
         """
         ca_annotation_counts = df.dropna(subset=["ca_tags"]).groupby(["attribute_tag", "ca_tags"])["sample_tag"].nunique()
+        df["value"] = pd.to_numeric(df["value"], errors="coerce")
         df_no_nan = df.dropna(subset=["value", "ca_tags"])
         
         total_results = []
