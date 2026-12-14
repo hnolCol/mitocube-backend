@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List, Optional, Tuple
 
-from config.models.plates import PlateInsertModel, PlateModel, PlateOptionsModel, PlateRunlistModel, PlateSubmissionModel, PlateSubmissionsLayoutModel
+from config.models.plates import PlateInsertModel, PlateModel, PlateOptionsModel, PlateAttributeOptionsModel, PlateRunlistModel, PlateSubmissionModel, PlateSubmissionsLayoutModel
 
 
 class PlatesABC(ABC):
@@ -46,6 +46,23 @@ class PlatesABC(ABC):
     @abstractmethod
     def list_by_submission(self, submission_tag : str) -> List[PlateModel]:
         "Returns all plates on which the submission was measured (via any runlist), newest first."
+
+    @abstractmethod
+    def search(self, search : Optional[str] = None, user_tag : Optional[str] = None,
+               submission_tag : Optional[str] = None, runlist_tag : Optional[str] = None,
+               trait_tags : Optional[List[str]] = None,
+               created_after : Optional[float] = None, created_before : Optional[float] = None,
+               limit : int = 50, offset : int = 0) -> List[PlateModel]:
+        """Searches plates by the given filters, newest first. All provided filters are combined
+        with AND semantics. The free text *search* is split into tokens which must all match
+        (AND per token) against: the plate name, the firstname/lastname of the plate creator,
+        the firstname/lastname of the creators of the submissions measured on the plate, the
+        tag/label/title of those submissions and the tags of the runlists using the plate."""
+
+    @abstractmethod
+    def get_search_options(self) -> List[PlateAttributeOptionsModel]:
+        """Returns the storage attributes with the traits that are used by at least one plate,
+        ordered by attribute text then trait text."""
 
     @abstractmethod
     def get_occupied_positions(self, tag : str) -> List[Tuple[int, int, str]]:
