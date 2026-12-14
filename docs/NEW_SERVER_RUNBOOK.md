@@ -271,6 +271,14 @@ Note: there is no `/api/health` endpoint; use `/` and `/docs` for smoke tests.
 Backend runs directly under systemd (only the DBs are containerized) — that is the
 documented production setup.
 
+### Updating the backend (git pull)
+
+```bash
+sudo -u mitocube bash -c "cd /opt/mitocube/backend && git pull"   # repo is owned by mitocube
+sudo systemctl restart mitocube
+sudo journalctl -u mitocube -n 20 --no-pager
+```
+
 ## 10. Frontend build
 
 Build on your Mac or in CI (not on the prod VM — node/yarn add attack surface and
