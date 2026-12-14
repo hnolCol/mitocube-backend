@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import List, Dict
 
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 from config.enums.users.roles import UserRolesEnum
 from config.models.user import UserModel
-from config.models.plates import PlateInsertModel, PlateModel, PlateOptionsModel, PlateRunlistModel, PlateSubmissionModel, PlateSubmissionsLayoutModel
+from config.models.plates import PlateInsertModel, PlateModel, PlateOptionsModel, PlateAttributeOptionsModel, PlateRunlistModel, PlateSubmissionModel, PlateSubmissionsLayoutModel
 from services.users import get_user_from_token, is_user_at_least_curator
 
 
@@ -42,6 +42,42 @@ def get_plates_by_submission(submission_tag : str, user : UserModel = Depends(ge
             plate.n_runlists = 0
             plate.n_submissions = 0
     return plates
+
+
+@router.get("/plates/q", response_model=List[PlateModel])
+def search_plates(search : str = None,
+                  user_tag : str = None,
+                  submission_tag : str = None,
+                  runlist_tag : str = None,
+                  trait_tags : List[str] = Query(None, description="Trait tags (storage attribute group) the plates must have (AND semantics)."),
+                  created_after : float = Query(None, description="Only plates created at or after this timestamp (ms since epoch)."),
+                  created_before : float = Query(None, description="Only plates created at or before this timestamp (ms since epoch)."),
+                  limit : int = Query(50, ge=1, le=500),
+                  offset : int = Query(0, ge=0),
+                  user : UserModel = Depends(is_user_at_least_curator),
+                  db : DatabaseABC = Depends(get_db)) -> List[PlateModel]:
+    """
+    Searches plates by filters (AND semantics), newest first. The free text *search* is split into
+    whitespace-separated tokens which must all match against the plate name, the plate creator,
+    the creators of the submissions measured on the plate, those submissions' tag/label/title or
+    the tags of the runlists using the plate. Only visible to curators and admins.
+    """
+    return db.plates.search(search=search, user_tag=user_tag, submission_tag=submission_tag,
+                             runlist_tag=runlist_tag, trait_tags=trait_tags,
+                             created_after=created_after, created_before=created_before,
+                             limit=limit, offset=offset)
+
+
+@router.get("/plates/search-options", response_model=List[PlateAttributeOptionsModel])
+def get_plate_search_options(user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)):
+    "Returns the storage attributes with the traits that are used by at least one plate, for the plate search filters. Curators only."
+    return db.plates.get_search_options()
+
+
+@router.get("/plates/name-exists")
+def plate_name_exists(name : str, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> Dict[str, bool]:
+    "Checks if a plate with the given name exists (case insensitive). Curators only."
+    return {"exists": db.plates.name_exists(name=name)}
 
 
 @router.get("/plates/next-name")

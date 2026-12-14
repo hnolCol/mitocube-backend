@@ -346,6 +346,60 @@ class Neo4JPlates(PlatesABC):
         r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag, result_transformer_=Result.value)
         return [PlateModel(**p) for p in r]
 
+    def search(self, search : Optional[str] = None, user_tag : Optional[str] = None,
+               submission_tag : Optional[str] = None, runlist_tag : Optional[str] = None,
+               trait_tags : Optional[List[str]] = None,
+               created_after : Optional[float] = None, created_before : Optional[float] = None,
+               limit : int = 50, offset : int = 0) -> List[PlateModel]:
+        """Searches plates by the given filters, newest first. All provided filters are combined
+        with AND semantics. The free text *search* is split into whitespace-separated tokens; each
+        token must match the plate name, the firstname/lastname of the plate creator, the
+        firstname/lastname of the creators of the submissions measured on the plate, the
+        tag/label/title of those submissions or the tag of a runlist using the plate."""
+        tokens = [token for token in (search or "").split() if token]
+        query = (
+            "MATCH (p:Plate) "
+            "WHERE ($user_tag IS NULL OR EXISTS { MATCH (:User {tag : $user_tag})-[:CREATED]->(p) }) "
+            "AND ($submission_tag IS NULL OR EXISTS { MATCH (:Submission {tag : $submission_tag})-[:HAS_RUNLIST]->(:RunList)-[:HAS_RUN]->(:Run)-[:ON_PLATE]->(p) }) "
+            "AND ($runlist_tag IS NULL OR EXISTS { MATCH (:RunList {tag : $runlist_tag})-[:HAS_RUN]->(:Run)-[:ON_PLATE]->(p) }) "
+            "AND ($created_after IS NULL OR p.created_at >= $created_after) "
+            "AND ($created_before IS NULL OR p.created_at <= $created_before) "
+            "AND all(t IN $trait_tags WHERE EXISTS { MATCH (p)-[:HAS_APPLICATION]->(:ConditionApplication)-[:INSTANCE_OF]->(:Trait {tag : t}) }) "
+            "AND all(tok IN $tokens WHERE "
+            "   toLower(p.name) CONTAINS toLower(tok) "
+            "   OR EXISTS { MATCH (cu:User)-[:CREATED]->(p) WHERE toLower(cu.firstname) CONTAINS toLower(tok) OR toLower(cu.lastname) CONTAINS toLower(tok) } "
+            "   OR EXISTS { MATCH (p)<-[:ON_PLATE]-(:Run)<-[:HAS_RUN]-(rl:RunList) WHERE toLower(rl.tag) CONTAINS toLower(tok) } "
+            "   OR EXISTS { MATCH (p)<-[:ON_PLATE]-(:Run)<-[:HAS_RUN]-(:RunList)<-[:HAS_RUNLIST]-(s:Submission) "
+            "       WHERE toLower(s.tag) CONTAINS toLower(tok) OR toLower(coalesce(s.label, '')) CONTAINS toLower(tok) OR toLower(coalesce(s.title, '')) CONTAINS toLower(tok) } "
+            "   OR EXISTS { MATCH (p)<-[:ON_PLATE]-(:Run)<-[:HAS_RUN]-(:RunList)<-[:HAS_RUNLIST]-(s2:Submission)<-[:CREATED]-(su:User) "
+            "       WHERE toLower(su.firstname) CONTAINS toLower(tok) OR toLower(su.lastname) CONTAINS toLower(tok) } "
+            ") "
+            + self._PLATE_RETURN +
+            "ORDER BY plate.created_at DESC SKIP $offset LIMIT $limit "
+        )
+        r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value,
+                                       tokens=tokens, user_tag=user_tag, submission_tag=submission_tag,
+                                       runlist_tag=runlist_tag, trait_tags=list(trait_tags or []),
+                                       created_after=created_after, created_before=created_before,
+                                       limit=limit, offset=offset)
+        return [PlateModel(**p) for p in r]
+
+    def get_search_options(self) -> List[PlateAttributeOptionsModel]:
+        """Returns the storage attributes with the traits that are used by at least one plate,
+        ordered by attribute text then trait text."""
+        query = (
+            "MATCH (p:Plate)-[:HAS_APPLICATION]->(:ConditionApplication)-[:INSTANCE_OF]->(t:Trait)<-[:HAS_TRAIT]-(a:Attribute) "
+            "RETURN DISTINCT a.tag AS attribute_tag, a.text AS attribute_text, t.tag AS trait_tag, t.text AS trait_text "
+            "ORDER BY attribute_text, trait_text "
+        )
+        r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.data)
+        options : dict = {}
+        for row in r:
+            attribute = options.setdefault(row["attribute_tag"], {
+                "tag": row["attribute_tag"], "text": row["attribute_text"], "traits": []})
+            attribute["traits"].append({"tag": row["trait_tag"], "text": row["trait_text"]})
+        return [PlateAttributeOptionsModel(**attribute) for attribute in options.values()]
+
     def get_occupied_positions(self, tag : str) -> List[Tuple[int, int, str]]:
         """The occupied wells of a plate: the wells holding a runlist run and the wells blocked by
         executions of modular procedures (a running execution occupies the wells of both its
