@@ -33,7 +33,7 @@ from config.models.submissions.runs import RunListRequestPropsModel, RunListResp
 
 
 
-from services.users import get_user_from_token, is_user_at_least_curator, is_user_admin, is_creator_of_submission_or_curator, is_collaboration_manager_of_submission, is_curator_or_scoped_group_curator
+from services.users import get_user_from_token, is_user_at_least_curator, is_user_admin, is_creator_of_submission_or_curator, is_creator_of_submission_or_global_curator, is_collaboration_manager_of_submission, is_curator_or_scoped_group_curator
 from services.submission import check_submission_access
 
 
@@ -148,6 +148,7 @@ def get_submission_by_query(state : str|int = None,
                             sort_order : Literal["asc", "desc"] = "desc",
                             sort_by_views : bool = False,
                             sort_by_state_duration : bool = False,
+                            sort_by_samples : bool = False,
                             group_by_state : bool = True,
                             group_by_user : bool = False,
                             group_by_research_group : bool = False,
@@ -198,7 +199,7 @@ def get_submission_by_query(state : str|int = None,
     """
 
     requested_limit = limit 
-    if sort_by_views or sort_by_state_duration: 
+    if sort_by_views or sort_by_state_duration or sort_by_samples: 
         #get all tags then sort by views or state duration
         ordered = False 
         limit = None 
@@ -232,6 +233,9 @@ def get_submission_by_query(state : str|int = None,
     elif sort_by_views:
         #sort by views
         tags = db.submission_filter.sort_by_views(tags = tags)
+    elif sort_by_samples:
+        #sort by the number of samples
+        tags = db.submission_filter.sort_by_samples(tags = tags, limit = requested_limit)
 
     if group_by_state:
         #group by state
@@ -967,7 +971,7 @@ def get_submission_protocols(submission_tag: str, user: UserModel = Depends(get_
 def create_submission_runlist(
     submission_tag: str,
     runlist_props: RunListRequestPropsModel,
-    user: UserModel = Depends(is_creator_of_submission_or_curator)
+    user: UserModel = Depends(is_creator_of_submission_or_global_curator)
 , db : DatabaseABC = Depends(get_db)):
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
 
@@ -1009,6 +1013,12 @@ def create_submission_runlist(
 
     rl_tag = db.submissions.insert_runlist(submission_tag=submission_tag, runlist=runlist, user_tag=user.tag)
     runlist.tag = rl_tag  
+
+    # read the runlist back from the database so that the response contains the
+    # replicate of the measured sample and the plate links, not only the in-memory runlist
+    db_runlist = db.submissions.get_runlist(submission_tag=submission_tag, rl_tag=rl_tag)
+    if db_runlist is not None:
+        runlist = db_runlist
 
     return RunListResponseModel(
         **runlist.model_dump(),

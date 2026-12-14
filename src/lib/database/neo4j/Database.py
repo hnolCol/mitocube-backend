@@ -37,7 +37,7 @@ from lib.database.neo4j.Metatext import Neo4JMetaText
 from lib.database.neo4j.Cache import Neo4JCache
 from lib.database.neo4j.ProteinGroups import Neo4JProteinGroups
 from lib.database.neo4j.Proteins import Neo4JProteins
-from lib.database.neo4j.OpenAI import Neo4JOpenAI
+#from lib.database.neo4j.OpenAI import Neo4JOpenAI
 from config.models.submissions.submissions import DatasetSubmissionModel
 from lib.database.neo4j.Annotations import Neo4JAnnotations, Neo4JAnnotationGroups
 from lib.database.neo4j.Diseases import Neo4jDiseases
@@ -117,7 +117,7 @@ class MCNeo4JDatabase(DatabaseABC):
         self.plates = Neo4JPlates(driver=self.connection.driver, condition_applications=self.condition_applications)
         
         self.cache = Neo4JCache()
-        self.openai = Neo4JOpenAI(driver = self.connection.driver)
+        #self.openai = Neo4JOpenAI(driver = self.connection.driver)
         self.protocols = Neo4JProtocols(driver = self.connection.driver)
         self.modular_procedures = Neo4JModularProcedures(driver = self.connection.driver, condition_applications = self.condition_applications)
         self.pats = Neo4JPATs(driver = self.connection.driver)

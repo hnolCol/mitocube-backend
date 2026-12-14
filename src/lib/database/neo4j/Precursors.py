@@ -188,6 +188,29 @@ class Neo4JPrecursors(PrecursorsABC):
             query += "LIMIT $limit "
 
         r = self._driver.execute_query(query, protein_group_tag=protein_group_tag, submission_tag=submission_tag, limit=limit, routing_="r", result_transformer_=Result.data)
+        results = [PrecursorResponseModel(**ri) for ri in r]
+        if results:
+            return results
+
+        # Fallback for databases populated via quantification upload only: Precursor nodes then
+        # carry just a tag (sequence.charge) with no link to proteins, so map them onto the
+        # protein group's protein sequences by containment.
+        query = (
+            "MATCH (pg:ProteinGroup {tag : $protein_group_tag})-[:HAS_PROTEINS]->(prot:Protein)-[:HAS_SEQUENCE]->(seq:Sequence) "
+            "MATCH (p:Precursor) WHERE seq.content CONTAINS split(p.tag, '.')[0] "
+        )
+        if submission_tag is not None:
+            query += "AND EXISTS {(p)<-[:QUANTIFIED]-(:Sample)<-[:HAS_SAMPLE]-(submission:Submission {tag : $submission_tag})} "
+        query += (
+            "RETURN DISTINCT p.tag as tag, split(p.tag, '.')[0] as sequence, toInteger(split(p.tag, '.')[1]) as charge, "
+            "null as mz, null as im, pg.tag as protein_group_tag, "
+            "EXISTS {(p)<-[:QUANTIFIED]-(s:Sample)} as quantified "
+            "ORDER BY p.tag "
+        )
+        if limit is not None:
+            query += "LIMIT $limit "
+
+        r = self._driver.execute_query(query, protein_group_tag=protein_group_tag, submission_tag=submission_tag, limit=limit, routing_="r", result_transformer_=Result.data)
         return [PrecursorResponseModel(**ri) for ri in r]
 
     def get_abundance(self, tag: str, submission_tags: List[str] = None) -> pd.DataFrame:

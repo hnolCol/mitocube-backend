@@ -13,7 +13,9 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
     tags=["Permissions"],
 )
 
-# permission for genotype for user, only curator can edit and delete, but everyone can create 
+# permission for genotype for user: edit/delete for group curators and above (delete is
+# further restricted per genotype: only unconnected genotypes of their own groups, admins
+# can delete any), everyone can create 
 @router.get("/permissions")
 def get_permissions( user: UserModel = Depends(get_user_from_token)) -> PermissionResponseModel:
 

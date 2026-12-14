@@ -618,7 +618,7 @@ class Neo4JGenotype(GenotypeABC):
     def get_creator(self, tag: str) -> str | None:
         query = (
             "MATCH (u:User)-[:CREATED]->(g:Genotype {tag: $tag}) "
-            "RETURN u.firstname + ' ' + u.lastname AS name"
+            "RETURN u.tag AS creator_tag"
         )
         r = self._driver.execute_query(query, tag=tag, routing_="r", result_transformer_=Result.value)
         return r[0] if r else None

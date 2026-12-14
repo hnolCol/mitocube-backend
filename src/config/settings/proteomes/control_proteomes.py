@@ -14,6 +14,7 @@ from typing import List
 class Proteomes(BaseSettings):
     add_control_proteome : bool = True 
     control_proteome_file : FilePath
+    custom_proteome_tags : List[str] = ["ctrl"]
     
 
     class Config:

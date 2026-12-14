@@ -13,7 +13,9 @@ from config.exceptions.HTTPExceptions import (
     token_not_valid_exception,
     submission_tag_not_found,
     tag_not_found,
+    mfa_required,
 )
+from services.date import get_time_stamp
 from config.models.user import UserModel, UserRolesEnum, PublicUser
 from lib.database.abstract.Database import DatabaseABC
 from lib.database.Database import get_db
@@ -137,10 +139,26 @@ def check_token_verified(token : str =  Depends(get_decoded_token)) -> str:
     raise token_not_valid_exception
 
 
+def is_email_reverification_due(user : UserModel, interval_days : int) -> bool:
+    """True when an MFA-enabled user must prove access to their registered
+    email address again at login. A non-positive interval disables the check.
+    """
+    if not user.mfa_enabled or interval_days <= 0:
+        return False
+    if user.email_verified_at is None:
+        return True
+    return (get_time_stamp() - user.email_verified_at) > interval_days * 86400000
+
+
 def get_user_from_token(token = Depends(check_token_verified), db : DatabaseABC = Depends(get_db), request : Request = None) -> UserModel:
     """Extracts the user from a token. The user is looked up in the Mongo
     user cache first (short TTL) and only fetched from Neo4j on a cache miss.
     Secrets (password, mfa_secret) are never cached.
+
+    Only MFA-enabled accounts may use the app: a verified token whose owner
+    has MFA disabled (e.g. after an admin reset) is rejected here, so stale
+    sessions die as soon as MFA is revoked. PAT authentication does not pass
+    through this guard.
 
     If terms of use are in force, the user must have accepted them to access
     the API. Reading the terms, accepting them and checking the login state
@@ -153,6 +171,8 @@ def get_user_from_token(token = Depends(check_token_verified), db : DatabaseABC 
         if user is not None:
             cache_user(user)
     user = check_user_allowed(user is not None, user)
+    if not user.mfa_enabled:
+        raise mfa_required
     if request is None or not is_terms_exempt_path(request.url.path):
         raise_if_terms_not_accepted(user, db)
     return user 
@@ -196,6 +216,20 @@ def is_genotype_creator_or_curator_or_scoped_group_curator(genotype_tag : str, u
         return user
     raise user_role_too_low
 
+def can_delete_genotype(genotype_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:
+    """Checks if the user may delete the genotype: curators and admins always, group curators
+    only if the genotype is not connected to any samples and one of their
+    research groups contains the creator of the genotype. raises an exception otherwise."""
+    if not db.genotypes.exists(tag = genotype_tag):
+        raise tag_not_found
+    if user.role >= UserRolesEnum.CURATOR:
+        return user
+    if (user.role == UserRolesEnum.GROUP_CURATOR
+            and db.genotypes.shares_group_with_creator(user_tag = user.tag, tag = genotype_tag)
+            and db.genotypes.count_samples(tag = genotype_tag) == 0):
+        return user
+    raise user_role_too_low
+
 def is_user_admin(user : UserModel = Depends(get_user_from_token)) -> UserModel:
     """Checks if the user is at least admin.
     raises an exception if the userrole is not admin."""
@@ -217,6 +251,17 @@ def is_creator_of_submission_or_curator(submission_tag : str, user : UserModel =
             return user
         if user.role == UserRolesEnum.GROUP_CURATOR and db.submission_filter.has_user_access(user_tag = user.tag, submission_tag = submission_tag):
             return user
+    raise user_role_too_low
+
+def is_creator_of_submission_or_global_curator(submission_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:
+    """Checks if the user is the creator of the submission or at least a global
+    curator (group curators are deliberately not included).
+    raises an exception otherwise."""
+    if not db.submissions.exists(tag = submission_tag):
+        raise submission_tag_not_found
+    creator_tag = db.submissions.get_creator(tag = submission_tag)
+    if user.tag == creator_tag or user.role >= UserRolesEnum.CURATOR:
+        return user
     raise user_role_too_low
 
 def is_collaboration_manager_of_submission(submission_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> UserModel:

@@ -35,8 +35,9 @@ def getRootPath():
 
 def getPathToResources():
     """Returns path to resources root/resources"""
-    rootPath : Path = rootFilePath.parents[2]
+    rootPath : Path = rootFilePath.parents[3]
     pathToResource = os.path.join(rootPath,"resources")
+    print(pathToResource)
     if not os.path.exists(pathToResource): raise FileNotFoundError("Could not find resource folder.") #DirNotFoundError? 
     return pathToResource
 

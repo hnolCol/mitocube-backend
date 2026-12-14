@@ -228,6 +228,28 @@ class AnnotationsABC(ABC):
         
 
     @abstractmethod
+    def merge_annotation(self, annotation: AnnotationsModel, proteome_tag: Optional[str] = None) -> bool:
+        """
+        Inserts the annotation or, if an annotation with the same text exists
+        in the same group, updates it and adds the given protein links. Protein
+        links from other sources are preserved. When a proteome tag is given,
+        the existing protein links of that proteome are replaced by the given
+        protein tags.
+
+        Parameters
+        ----------
+        annotation : AnnotationsModel
+            Annotation data.
+        proteome_tag : Optional[str], optional
+            Proteome tag whose protein links are replaced, by default None.
+
+        Returns
+        -------
+        bool
+            True if merge was successful.
+        """
+
+    @abstractmethod
     def get(self, tag: str) -> AnnotationsModel:
         """
         Gets annotation data by its tag.

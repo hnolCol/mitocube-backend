@@ -776,6 +776,73 @@ class Neo4JAnnotations(AnnotationsABC):
 
         return r[0] if r else False
 
+    def merge_annotation(self, annotation: AnnotationsModel, proteome_tag: Optional[str] = None) -> bool:
+        """Inserts the annotation or, if an annotation with the same text exists
+        in the same group, updates it and adds the given protein links. Protein
+        links from other sources are preserved. When a proteome tag is given,
+        the existing protein links of that proteome are replaced by the given
+        protein tags (so a pooled annotation can be refreshed per proteome).
+
+        Parameters
+        ----------
+        annotation : AnnotationsModel
+            Annotation data.
+        proteome_tag : Optional[str], optional
+            Proteome tag whose protein links are replaced, by default None.
+
+        Returns
+        -------
+        bool
+            True if merge was successful.
+        """
+        find_query = (
+            "MATCH (:AnnotationGroup {tag: $group_tag})-[:HAS_ANNOTATION]->(a:Annotation {text: $text}) "
+            "RETURN a.tag "
+            "LIMIT 1"
+        )
+        r = self._driver.execute_query(
+            find_query,
+            group_tag=annotation.group_tag,
+            text=annotation.text,
+            routing_="r",
+            result_transformer_=Result.value,
+        )
+        existing_tag = r[0] if len(r) > 0 else None
+        if existing_tag is None:
+            return self.insert(annotation=annotation)
+
+        replace_links_query = (
+            "OPTIONAL MATCH (a)-[r:ANNOTATES]->(p:Protein {proteome_tag: $proteome_tag}) "
+            "DELETE r "
+            "WITH DISTINCT a "
+        ) if proteome_tag is not None else ""
+
+        query = (
+            "MATCH (a:Annotation {tag: $tag}) "
+            "SET a.description = $description, "
+            "    a.source = $source, "
+            "    a.modified_at = timestamp(), "
+            "    a.s = toLower(a.text)+' '+toLower(coalesce($description,'')) "
+            "WITH a "
+            + replace_links_query +
+            "UNWIND $protein_tags AS protein_tag "
+            "MATCH (p:Protein {tag: protein_tag}) "
+            "MERGE (a)-[:ANNOTATES]->(p) "
+            "RETURN TRUE"
+        )
+        r = self._driver.execute_query(
+            query,
+            tag=existing_tag,
+            description=annotation.description,
+            source=annotation.source,
+            protein_tags=annotation.protein_tags or [],
+            proteome_tag=proteome_tag,
+            routing_="w",
+            result_transformer_=Result.value,
+        )
+
+        return r[0] if r else False
+
     def get(self, tag: str) -> AnnotationsModel:
 
         query = (

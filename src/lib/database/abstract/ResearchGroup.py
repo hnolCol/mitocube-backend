@@ -67,10 +67,11 @@ class ResearchGroupABC(ABC):
         """Returns the tags of the research groups the user is a head (PI) of"""
 
     @abstractmethod
-    def get_shared_submissions_overview(self, user_tag : str) -> List[Dict]:
-        """Returns the sharing overview for the head (PI): per submission of the user and their
-        headed groups, the owner, the shared consortiums (approved and pending) and the
-        collaborating users"""
+    def get_shared_submissions_overview(self, user_tag : str, include_member_groups : bool = False) -> List[Dict]:
+        """Returns the sharing overview: per submission of the user and their headed groups,
+        the owner, the shared consortiums (approved and pending) and the collaborating users.
+        If include_member_groups is True, the submissions of all research groups the user is
+        a member of are included as well (used for group curators)."""
 
     @abstractmethod
     def get_explore_disabled(self, tag : str) -> bool:

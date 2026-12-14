@@ -69,7 +69,7 @@ class RunListCreator:
 
     add_user_initials : bool, default True
         Adds the initials (e.g. first two characters) of the firstname and lastname to each runname to indicate in the raw/run nanme who created (and started) the run. 
-        The resulting run name will be {YYYYMMDD}_{submission_tag}_{user_initials}_....
+        The resulting run name will be {YYYYMMDD}_{submission_tag}_{index}_{sample_tag}_{user_initials}_{run_tag} with an additional '_PO' (pooling), '_FR' (fractionation) or '_PO_FR' (both) marker after the run tag.
 
     Raises
     ----------
@@ -151,7 +151,7 @@ class RunListCreator:
             raise ValueError(f"Number of free wells in plate positions ({free_wells_total}) is smaller than the number of runs ({self._number_samples}).")
 
 
-    def _assign_runs_to_plate_wells(self, run_names : List[str], aggregated_samples : List[List[int]] = []) -> pd.DataFrame:
+    def _assign_runs_to_plate_wells(self, run_names : List[str], suffix : str, aggregated_samples : List[List[int]] = []) -> pd.DataFrame:
         """
         Assigns each run to a free position in the plates.
 
@@ -159,6 +159,10 @@ class RunListCreator:
         ----------
         run_names : List[str]
             The run names stored in a list 
+
+        suffix : str
+            Suffix appended to each run name after the run tag, indicating pooling ('_PO'),
+            fractionation ('_FR') or both ('_PO_FR'). Empty string if none applies. 
 
         aggregated_samples : List[List[int]], optional
             The sample indices that were pooled for a run (if aggregated_on is not None). If an empty list is provided, the
@@ -203,6 +207,7 @@ class RunListCreator:
                                         row_index,
                                         position,
                                         run_names[index],
+                                        suffix,
                                         aggregated_samples[index] if len(aggregated_samples) else []))
                             index += 1
 
@@ -221,6 +226,7 @@ class RunListCreator:
                                         row_index,
                                         position,
                                         run_names[index],
+                                        suffix,
                                         aggregated_samples[index] if len(aggregated_samples) else []))
                             index += 1
         
@@ -232,6 +238,7 @@ class RunListCreator:
                                   row_index : int, 
                                   position : str, 
                                   name : str, 
+                                  suffix : str,
                                   aggregated_samples : List[int]) -> Dict[str,Any]:
         """
         Creates a dictionary that is used to save a run. 
@@ -248,8 +255,12 @@ class RunListCreator:
         position : str 
             The position label. row_index = 0 and column_index = 1 equals 'A2', row_index=2, column_index = 0 equals 'C0'. 
         name : str 
-            The run name. Note that the run is prefixed by the label which is generated here.
-            A unique identifier to faciliate searching and data storage. 
+            The base run name (the sample name plus optional user initials). The final name is
+            '<name>_<run_tag><suffix>' with a unique random run tag and an optional
+            pooling/fractionation suffix. 
+        suffix : str
+            Suffix appended after the run tag, indicating pooling ('_PO'), fractionation ('_FR')
+            or both ('_PO_FR'). Empty string if none applies. 
         aggregated_samples : List[int]
             A list of samples indices that are pooled for this analytical run. 
 
@@ -275,84 +286,33 @@ class RunListCreator:
                     "column_index" : column_idx, 
                     "row_index" : row_index, 
                     "position" : position, 
-                    "name" : f"{name}_{run_tag}",
+                    "name" : f"{name}_{run_tag}{suffix}",
                     "tag" : run_tag,
                     "aggregated_samples" : aggregated_samples
                     }
 
-    def _get_runname_on_aggregate(self, index : int, total_runs : int, groupName : str , aggregated_samples : List[int]) -> str:
+    def _base_run_name(self, sample_name : str) -> str:
         """
-        Generates the name if aggregation/pooling is enabled. 
+        Generates the base run name from a sample name: '{sample_name}_(initials)'.
 
-        Parameters
-        ----------
-        index : int 
-            The index of the pooled run. 
-        total_runs : int
-            The number of the total number of runs after aggregating (pooling). 
-
-        Returns
-        -------
-        str
-            The run name of a pooled list of samples. 
-
+        The run name matches the sample name pattern YYYYMMDD_<submission_tag>_<index>_<sample_tag>
+        and appends the initials of the creating user (if enabled). Pooling/fractionation markers
+        and the run tag are appended downstream. 
         """
-        # today_as_string = datetime.today().strftime('%Y%m%d')
-        leading_zeros = len(str(total_runs)) if total_runs >= 10 else 2
-        sample_idces = [f'{agg_sample_idx:0{leading_zeros}d}' for agg_sample_idx in aggregated_samples]
-        aggregated_sample_idcs = f"samples-{'-'.join(sample_idces) if len(sample_idces) < 5 else len(sample_idces)}"
-        # if self._add_user_initials:
-        #     user_initials = f"{self._user.firstname[:2]}{self._user.lastname[:2]}"
-        #     return f"{today_as_string}_{self._submission_tag}_{user_initials}_{index:0{leading_zeros}d}_{groupName.replace(' ','-')}_{aggregated_sample_idcs}"
-        # else:
-        #     return f"{today_as_string}_{self._submission_tag}_{index:0{leading_zeros}d}_{groupName.replace(' ','-')}_{aggregated_sample_idcs}"
-
-        return self._base_run_name(f"{index:0{leading_zeros}d}_{str(groupName).replace(' ','-')}_{aggregated_sample_idcs}")
-    def _get_fraction_runs(self, run_names : List[str]) -> List[str]:
-        """
-        Repeats the run names by self.n_fractions and adds a -frac-{frac-index} 
-        to each run name. 
-
-        Parameters
-        ----------
-        run_names : List[str]
-            The run names. 
-
-        Returns
-        -------
-        List[str]
-            The run names in a list of size self._n_fractions *  len(run_names). 
-        """
-        # today_as_string = datetime.today().strftime('%Y%m%d')
-        leading_zeros = len(str(self._n_fractions)) if self._n_fractions >= 10 else 2
-        # if self._add_user_initials:
-        #     user_initials = f"{self._user.firstname[:2]}{self._user.lastname[:2]}"
-        #     return list(chain.from_iterable([[f"{today_as_string}_{self._submission_tag}_{user_initials}_{run_name.split('_',maxsplit=2)[-1]}_frac-{frac_index:0{leading_zeros}d}" for frac_index in range(1,self._n_fractions+1)] 
-        #                                         for run_name in run_names]))
-        # else:
-        #     return list(chain.from_iterable([[f"{today_as_string}_{self._submission_tag}_{run_name.split('_',maxsplit=2)[-1]}_frac-{frac_index:0{leading_zeros}d}" for frac_index in range(1,self._n_fractions+1)] 
-        #                                         for run_name in run_names]))
-
-        return list(chain.from_iterable(
-            [f"{run_name}_frac-{frac_index:0{leading_zeros}d}" for frac_index in range(1, self._n_fractions + 1)]
-            for run_name in run_names))
-
-    def _base_run_name(self, suffix : str) -> str:
-        "date_dataset_(initials_)suffix"
-        today_as_string = datetime.today().strftime('%Y%m%d')
         if self._add_user_initials:
             user_initials = f"{self._user.firstname[:2]}{self._user.lastname[:2]}"
-            return f"{today_as_string}_{self._submission_tag}_{user_initials}_{suffix}"
-        return f"{today_as_string}_{self._submission_tag}_{suffix}"
+            return f"{sample_name}_{user_initials}"
+        return sample_name
 
-    def _sample_suffixes(self) -> List[str]:
-        "'<index>_<label>' per sample, index = position in sample list (ordered by sample_index)."
-        width = max(2, len(str(len(self._sample_list.index))))
-        suffixes = []
-        for i, sample_name in enumerate(self._sample_list.index):
-            label = sample_name.split('_', maxsplit=2)[-1].rsplit('_', 1)[0]   # "kXeMa_02" -> "kXeMa"
-            suffixes.append(f"{i + 1:0{width}d}_{label}")
-        return suffixes
+    def _run_suffix(self) -> str:
+        """Pooling/fractionation marker appended after the run tag."""
+        if self._aggregated_on is not None and self._fractionate:
+            return "_PO_FR"
+        if self._aggregated_on is not None:
+            return "_PO"
+        if self._fractionate:
+            return "_FR"
+        return ""
 
     def create(self) -> RunListModel:
         """
@@ -366,12 +326,14 @@ class RunListCreator:
         n_plates = len(self._free_plate_positions) 
         aggregated_samples = []
         if self._aggregated_on is None and not self._fractionate:
-            run_names = [self._base_run_name(s) for s in self._sample_suffixes()]
+            run_names = [self._base_run_name(sample_name) for sample_name in self._sample_list.index]
             n = len(run_names)
             sample_indices, fraction_indices = list(range(n)), [0] * n
 
         elif self._aggregated_on is None and self._fractionate:
-            run_names = self._get_fraction_runs([self._base_run_name(s) for s in self._sample_suffixes()])
+            run_names = list(chain.from_iterable(
+                [self._base_run_name(sample_name)] * self._n_fractions
+                for sample_name in self._sample_list.index))
             n, nf = len(self._sample_list.index), self._n_fractions
             sample_indices = [i for i in range(n) for _ in range(nf)]
             fraction_indices = [f for _ in range(n) for f in range(1, nf + 1)]
@@ -380,18 +342,19 @@ class RunListCreator:
             #groupby the sample list by the aggregate_on column => pooling 
             groupByAggregate = self._sample_list.groupby(by=self._aggregated_on, sort=False)
             aggregated_samples = [[self._sample_list.index.get_loc(sample_name) for sample_name in groupData.index] for _, groupData in groupByAggregate]
-            run_names = [self._get_runname_on_aggregate(n + 1, groupByAggregate.ngroups, groupName, aggregated_samples[n]) for n, (groupName, _) in enumerate(groupByAggregate)]
+            #a pooled run is named after the first sample it pools 
+            run_names = [self._base_run_name(groupData.index[0]) for _, groupData in groupByAggregate]
             sample_indices, fraction_indices = [None] * len(run_names), [0] * len(run_names)
 
             if self._fractionate:
-                #if fractionated create run names with the respective fraction index 
+                #if fractionated, repeat each pooled run n_fractions times 
                 aggregated_samples = [[self._sample_list.index.get_loc(sample_name) for sample_name in groupData.index] for _, groupData in groupByAggregate for frac in range(self._n_fractions)]
-                run_names = self._get_fraction_runs(run_names)
+                run_names = list(chain.from_iterable([run_name] * self._n_fractions for run_name in run_names))
                 sample_indices = [None] * len(run_names)
                 fraction_indices = [f for _ in range(groupByAggregate.ngroups) for f in range(1, self._n_fractions + 1)]
 
         #finally assign each run to a plate well 
-        assigned_runs = self._assign_runs_to_plate_wells(run_names, aggregated_samples)
+        assigned_runs = self._assign_runs_to_plate_wells(run_names, self._run_suffix(), aggregated_samples)
         assigned_runs["sample_index"] = sample_indices
         assigned_runs["fraction_index"] = fraction_indices
 

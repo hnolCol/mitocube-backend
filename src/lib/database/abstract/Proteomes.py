@@ -272,3 +272,46 @@ class ProteomesABC(ABC):
         user_tag : str, optional
             The tag associated with a user, by default None
         """
+    @abstractmethod
+    def is_custom(self, tag : str) -> bool:
+        """Checks if the given proteome is a custom proteome (e.g. the control proteome).
+        Custom proteomes can be extended by manually inserted protein entries.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the proteome.
+
+        Returns
+        -------
+        bool
+            Indicates if the proteome is a custom proteome.
+        """
+
+    @abstractmethod
+    def insert_custom_protein(self, proteome_tag : str, tag : str, gene_name : str, protein_name : str, sequence : str|None = None, user_tag : str = None) -> bool:
+        """Inserts a manually defined protein entry (e.g. an artificial antibody)
+        into a custom proteome (e.g. the control proteome). If a sequence is given,
+        the sequence information is added as well. Entries belonging to non-custom
+        (e.g. Uniprot) proteomes are not modified.
+
+        Parameters
+        ----------
+        proteome_tag : str
+            The tag of the custom proteome.
+        tag : str
+            The tag of the protein entry.
+        gene_name : str
+            The gene name of the protein.
+        protein_name : str
+            The protein name of the protein.
+        sequence : str, optional
+            The amino acid sequence, by default None
+        user_tag : str, optional
+            The tag of the user that inserted the protein, by default None
+
+        Returns
+        -------
+        bool
+            Indicates if the insertion was successful.
+        """

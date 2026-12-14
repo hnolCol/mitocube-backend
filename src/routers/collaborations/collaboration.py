@@ -223,8 +223,11 @@ def get_pending_collaboration_requests(user : UserModel = Depends(get_user_from_
     requesting users groups. The requests are visible next to the consortium
     share requests.
     """
-    requests = db.collaborations.get_pending_collaboration_requests_for_head(user_tag = user.tag)
-    return [request for request in requests if _can_approve(user = user, request = request, db = db)]
+    requests = db.collaborations.get_pending_collaboration_requests_for_head(
+        user_tag = user.tag,
+        include_member_groups = user.role >= UserRolesEnum.GROUP_CURATOR,
+    )
+    return requests
 
 
 @router.get("/requests/submissions/{submission_tag}", response_model=List[CollaborationRequestModel],

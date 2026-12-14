@@ -2,7 +2,7 @@
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 import pyotp
 import secrets
 
@@ -14,9 +14,17 @@ from config.settings.email import get_email_settings
 from services.date import get_time_stamp
 from services.mail import send_email_in_background
 from services.random_generators import get_random_string
-from services.users import get_user_from_login, get_user_from_token, check_pending_mfa_token
+from services.users import get_user_from_login, get_user_from_token, check_pending_mfa_token, is_email_reverification_due
 from services.encryption import create_access_token, check_for_verification_code_in_token
-from config.exceptions.HTTPExceptions import verification_code_incorrect, user_blocked, mfa_locked_out
+from services.auth_tokens import (
+    REFRESH_COOKIE_NAME,
+    clear_auth_cookies,
+    create_session_tokens,
+    revoke_refresh_token,
+    rotate_refresh_token,
+    set_auth_cookies,
+)
+from config.exceptions.HTTPExceptions import verification_code_incorrect, user_blocked, mfa_locked_out, token_not_valid_exception
 from lib.mfa.mfa import mfa_runtime
 from config.settings.token import get_mfa_settings
 from config.settings.token import get_user_token_settings
@@ -65,10 +73,7 @@ def login_for_access_token(background_task : BackgroundTasks,
     # Periodically prove that the user still has access to their registered
     # email address: MFA-enabled users skip the emailed code by default, so
     # after the configured interval they are sent a fresh code at login.
-    reverify_email_due = False
-    if user.mfa_enabled and GENERAL_SETTINGS.email_reverification_interval_days > 0:
-        if user.email_verified_at is None or (get_time_stamp() - user.email_verified_at) > GENERAL_SETTINGS.email_reverification_interval_days * 86400000:
-            reverify_email_due = True
+    reverify_email_due = is_email_reverification_due(user, GENERAL_SETTINGS.email_reverification_interval_days)
 
 
     if not user.mfa_enabled or reverify_email_due:
@@ -98,7 +103,7 @@ def login_for_access_token(background_task : BackgroundTasks,
                             },
                         expires_delta=token_settings.expires_after_minutes)
     
-    return TokenResponse(success=True,token=jwt_token,verified=False, mfa_enabled  = user.mfa_enabled)
+    return TokenResponse(success=True,token=jwt_token,verified=False, mfa_enabled=user.mfa_enabled, reverify_email=reverify_email_due)
 
 
 
@@ -123,9 +128,37 @@ def check_token(user : UserModel = Depends(get_user_from_token)):
         role = user.role, 
         verified = True, 
         tag=user.tag)
+
+
+@router.post("/refresh",
+             response_description="Rotates the refresh-token cookie and issues a fresh access-token cookie. Refresh tokens are valid for at most 3 days.",
+             response_model=TokenValidResponse)
+def refresh_session(request : Request, response : Response, db : DatabaseABC = Depends(get_db)):
+    """Exchanges a valid refresh-token cookie for a new access + refresh token
+    pair (rotation). The old refresh token is revoked server-side."""
+    refresh_token = request.cookies.get(REFRESH_COOKIE_NAME)
+    if not refresh_token:
+        raise token_not_valid_exception
+    session = rotate_refresh_token(refresh_token, db)
+    set_auth_cookies(response, session["access_token"], session["refresh_token"])
+    user = session["user"]
+    return TokenValidResponse(
+        success=True,
+        role=user.role,
+        verified=True,
+        tag=user.tag)
+
+
+@router.post("/logout",
+             response_description="Revokes the refresh token and clears both auth cookies.")
+def logout(request : Request, response : Response):
+    revoke_refresh_token(request.cookies.get(REFRESH_COOKIE_NAME))
+    clear_auth_cookies(response)
+    return {"success": True}
     
 @router.post("/verify", response_model=TokenResponse)
 def verify_token_by_code(verification: TokenVerificationCode,
+                         response: Response,
                          decoded_token: dict = Depends(check_pending_mfa_token), db : DatabaseABC = Depends(get_db)):
     user_tag = decoded_token["tag"]
 
@@ -168,13 +201,13 @@ def verify_token_by_code(verification: TokenVerificationCode,
         mfa_runtime.clear_challenge(user_tag)
 
     if db_user.mfa_enabled:
-        #deafults to a 48h token. This is the token that is used for all further requests.
+        # Short-lived access token + rotating refresh token, both stored as
+        # HttpOnly cookies. The token is also returned in the body for
+        # backwards compatibility with older clients.
         db.users.set_last_login(tag=user_tag)
-        jwt_token = create_access_token(
-            user.model_dump(), key_subset=["tag"],
-            add_dict={"verified": True, "verified_at": get_time_stamp()},
-        )
-        return TokenResponse(success=True, token=jwt_token, verified=True,
+        session = create_session_tokens(user)
+        set_auth_cookies(response, session["access_token"], session["refresh_token"])
+        return TokenResponse(success=True, token=session["access_token"], verified=True,
                               role=user.role, firstname=user.firstname,
                               lastname=user.lastname, tag=user.tag,
                               mfa_enabled=True)

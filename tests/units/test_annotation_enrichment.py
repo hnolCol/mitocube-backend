@@ -11,6 +11,7 @@ import pytest
 from fastapi import HTTPException
 from scipy.stats import fisher_exact
 
+from config.models.annotations.annotations import AnnotationEnrichmentRequestModel
 from config.models.user import UserModel
 from routers.annotations import annotations as annotations_router
 from services.annotations.enrichment import compute_annotation_enrichment, enrichment_records
@@ -177,10 +178,9 @@ def test_router_submission_universe(monkeypatch):
     monkeypatch.setattr(annotations_router, "check_submission_tags_access",
                         lambda submission_tags, user, db=None: checked.append(list(submission_tags)) or True)
     user = make_user()
-    target = ";".join([f"p{i}" for i in range(10)])
-    result = annotations_router.annotation_enrichment_analysis(
-        target_proteins=target, submission_tags="sub_a;sub_b", proteome_tag=None,
-        group_tag=None, search_string=None, min_overlap=1, limit=None, user=user, db=db)
+    request = AnnotationEnrichmentRequestModel(
+        target_proteins=[f"p{i}" for i in range(10)], submission_tags=["sub_a", "sub_b"])
+    result = annotations_router.annotation_enrichment_analysis(request=request, user=user, db=db)
     assert checked == [["sub_a", "sub_b"]]
     # universe is the union of both submissions = all 100 proteins
     call = db.annotations.calls[0]
@@ -197,10 +197,9 @@ def test_router_proteome_universe(monkeypatch):
     monkeypatch.setattr(annotations_router, "check_submission_tags_access",
                         lambda **kwargs: pytest.fail("access check must not be called for proteome scope"))
     user = make_user()
-    target = ";".join([f"p{i}" for i in range(10)])
-    result = annotations_router.annotation_enrichment_analysis(
-        target_proteins=target, submission_tags=None, proteome_tag="prot_1",
-        group_tag=None, search_string=None, min_overlap=1, limit=None, user=user, db=db)
+    request = AnnotationEnrichmentRequestModel(
+        target_proteins=[f"p{i}" for i in range(10)], proteome_tag="prot_1")
+    result = annotations_router.annotation_enrichment_analysis(request=request, user=user, db=db)
     assert db.annotations.calls[0]["universe"] == [f"p{i}" for i in range(100)]
     assert result[0]["universe_total"] == 100
     assert result[0]["target_total"] == 10
@@ -209,16 +208,14 @@ def test_router_proteome_universe(monkeypatch):
 def test_router_requires_exactly_one_universe_scope():
     db = make_fake_db()
     user = make_user()
-    target = "p0;p1"
     with pytest.raises(HTTPException) as err:
         annotations_router.annotation_enrichment_analysis(
-            target_proteins=target, submission_tags=None, proteome_tag=None,
-            group_tag=None, search_string=None, min_overlap=1, limit=None, user=user, db=db)
+            request=AnnotationEnrichmentRequestModel(target_proteins=["p0", "p1"]), user=user, db=db)
     assert err.value.status_code == 400
     with pytest.raises(HTTPException) as err:
         annotations_router.annotation_enrichment_analysis(
-            target_proteins=target, submission_tags="sub_a", proteome_tag="prot_1",
-            group_tag=None, search_string=None, min_overlap=1, limit=None, user=user, db=db)
+            request=AnnotationEnrichmentRequestModel(target_proteins=["p0", "p1"], submission_tags=["sub_a"], proteome_tag="prot_1"),
+            user=user, db=db)
     assert err.value.status_code == 400
 
 
@@ -227,8 +224,8 @@ def test_router_target_must_intersect_universe():
     user = make_user()
     with pytest.raises(HTTPException) as err:
         annotations_router.annotation_enrichment_analysis(
-            target_proteins="unknown1;unknown2", submission_tags=None, proteome_tag="prot_1",
-            group_tag=None, search_string=None, min_overlap=1, limit=None, user=user, db=db)
+            request=AnnotationEnrichmentRequestModel(target_proteins=["unknown1", "unknown2"], proteome_tag="prot_1"),
+            user=user, db=db)
     assert err.value.status_code == 400
 
 
@@ -236,10 +233,10 @@ def test_router_search_string_and_group_tag_and_limit(monkeypatch):
     db = make_fake_db()
     monkeypatch.setattr(annotations_router, "check_submission_tags_access", lambda **kwargs: True)
     user = make_user()
-    target = ";".join([f"p{i}" for i in range(10)])
-    result = annotations_router.annotation_enrichment_analysis(
-        target_proteins=target, submission_tags="sub_a", proteome_tag=None,
-        group_tag="group_1", search_string="hit", min_overlap=1, limit=5, user=user, db=db)
+    request = AnnotationEnrichmentRequestModel(
+        target_proteins=[f"p{i}" for i in range(10)], submission_tags=["sub_a"],
+        group_tag="group_1", search_string="hit", min_overlap=1, limit=5)
+    result = annotations_router.annotation_enrichment_analysis(request=request, user=user, db=db)
     assert db.annotations.calls[0]["group_tag"] == "group_1"
     assert all("hit" in r["text"].lower() for r in result)
     assert len(result) <= 5

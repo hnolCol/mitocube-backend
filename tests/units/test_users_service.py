@@ -206,10 +206,18 @@ class TestCheckTokenVerified:
 
 class TestGetUserFromToken:
     def test_valid_token_returns_user(self, token_settings):
-        user = make_user()
+        user = make_user(mfa_enabled=True)
         db = FakeDB(users=FakeUserDB(users_by_tag={user.tag: user}))
         result = get_user_from_token(make_verified_claims(), db)
         assert result.tag == user.tag
+
+    def test_user_without_mfa_is_rejected(self, token_settings):
+        from config.exceptions.HTTPExceptions import mfa_required
+        user = make_user(mfa_enabled=False)
+        db = FakeDB(users=FakeUserDB(users_by_tag={user.tag: user}))
+        with pytest.raises(HTTPException) as e:
+            get_user_from_token(make_verified_claims(), db)
+        assert e.value.status_code == mfa_required.status_code == 403
 
     def test_unknown_tag_raises(self, token_settings):
         db = FakeDB()

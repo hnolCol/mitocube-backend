@@ -165,7 +165,19 @@ def get_my_pending_share_requests(user : UserModel = Depends(get_user_from_token
     Returns the pending consortium share requests of all users that are members of the
     research groups the current user leads (as head/PI).
     """
-    return db.consortiums.get_pending_share_requests_for_head(user_tag = user.tag)
+    return db.consortiums.get_pending_share_requests_for_head(
+        user_tag = user.tag,
+        include_member_groups = user.role >= UserRolesEnum.GROUP_CURATOR,
+    )
+
+@router.get("/requests/my-pending", summary="Returns the pending consortium share requests the current user filed themselves.")
+def get_my_filed_pending_share_requests(user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[Dict]:
+    """
+    Returns the pending share requests with requested_by = current user, so users can see and
+    revoke their own requests. The requests themselves are decided by the head (PI) of the
+    owners research group (see /requests/pending).
+    """
+    return db.consortiums.get_pending_share_requests_for_user(user_tag = user.tag)
 
 @router.get("/submissions/{submission_tag}/pending", summary="Returns the consortiums with a pending share request for the submission.")
 def get_pending_consortium_shares(submission_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]:

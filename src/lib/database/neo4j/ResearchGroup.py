@@ -278,7 +278,7 @@ class Neo4JResearchGroup(ResearchGroupABC):
         r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, result_transformer_=Result.value)
         return r
 
-    def get_shared_submissions_overview(self, user_tag : str) -> List[Dict]:
+    def get_shared_submissions_overview(self, user_tag : str, include_member_groups : bool = False) -> List[Dict]:
         """Returns the sharing overview for the head (PI): one entry per submission created by
         the user or by a member of a group they head, with the submission and owner tags, the
         consortiums the submission is shared with (approved and pending), the collaborating
@@ -288,6 +288,7 @@ class Neo4JResearchGroup(ResearchGroupABC):
             "MATCH (owner:User)-[:CREATED]->(s:Submission) "
             "WHERE owner.tag = $user_tag "
             "   OR EXISTS { MATCH (owner)-[:MEMBER_OF]->(:ResearchGroup)<-[:HEAD_OF]-(:User {tag : $user_tag}) } "
+            "   OR ($include_member_groups AND EXISTS { MATCH (owner)-[:MEMBER_OF]->(:ResearchGroup)<-[:MEMBER_OF]-(:User {tag : $user_tag}) }) "
             "OPTIONAL MATCH (s)-[sh:SHARED_WITH]->(c:Consortium) "
             "WITH s, owner, "
             "     [x IN collect(DISTINCT CASE WHEN sh.status = 'approved' THEN c.tag END) WHERE x IS NOT NULL] AS consortium_tags, "
@@ -303,7 +304,7 @@ class Neo4JResearchGroup(ResearchGroupABC):
             "       [x IN all_viewers WHERE x <> owner.tag] AS viewer_tags "
             "ORDER BY s.tag "
         )
-        r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, result_transformer_=Result.data)
+        r = self._driver.execute_query(query, routing_="r", user_tag = user_tag, include_member_groups = include_member_groups, result_transformer_=Result.data)
         return r
 
     def set_head(self, group_tag : str, user_tag : str):

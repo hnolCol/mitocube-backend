@@ -150,3 +150,9 @@ mfa_not_enabled = HTTPException(
     status_code=status.HTTP_400_BAD_REQUEST,
     detail="MFA is not enabled for this account."
 )
+
+mfa_required = HTTPException(
+    status_code=status.HTTP_403_FORBIDDEN,
+    detail="MFA is required. Please enable MFA for this account to continue.",
+    headers={"WWW-Authenticate": "Bearer"}
+)

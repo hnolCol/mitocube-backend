@@ -199,3 +199,7 @@ functional_classification_output.csv
 label_to_tag.json
 label_to_tag.json
 .env2
+resources/annotations/KEGG/UP000000589/pathways.tsv
+resources/annotations/KEGG/UP000001940/pathways.tsv
+resources/annotations/KEGG/UP000002311/pathways.tsv
+resources/annotations/KEGG/UP000005640/pathways.tsv

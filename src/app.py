@@ -54,6 +54,7 @@ from routers.instruments import instruments
 #from routers.filter import filter
 from routers.annotations import permissions as annotation_permissions
 from routers.annotations import annotations
+from routers.annotations import kegg_pathways as annotation_kegg_pathways
 from routers.rc import rc
 from routers.proteomes import proteomes
 from routers.news import news 
@@ -79,7 +80,7 @@ from routers.maintenance import externalservice
 from routers.peptides import peptides
 from routers.metatexts import metatexts
 from routers.condition_applications import condition_applications
-from routers.ai import openai
+#from routers.ai import openai
 from routers.stats import submissions as submission_stats
 from routers.stats import projection as proteome_projection
 from routers.reports import year_report
@@ -146,6 +147,7 @@ router_sources = [policy_permissions,
                   instruments,
                   annotation_permissions,
                   annotations, 
+                  annotation_kegg_pathways, 
                   rc, 
                   proteomes, 
                   news_permissions,
@@ -175,7 +177,7 @@ router_sources = [policy_permissions,
                   condition_applications,
                   metatext,
                   metatexts,
-                  openai,
+                  #openai,
                   pca,
                   qc,
                   submission_annotations,

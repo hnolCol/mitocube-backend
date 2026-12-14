@@ -226,3 +226,38 @@ def test_compute_metrics_anova_excludes_single_observation_groups():
     assert row["n_groups"] == 4
     assert row["F"] == pytest.approx(expected_f)
     assert row["p_value"] == pytest.approx(expected_p)
+
+
+def test_compute_metrics_coerces_object_dtype_values():
+    df = _quantification_frame([
+        ["pg_1", 10.0, "att_treatment", "ca_dmso", "s1"],
+        ["pg_1", 11.0, "att_treatment", "ca_dmso", "s2"],
+        ["pg_1", 20.0, "att_treatment", "ca_treatment", "s3"],
+        ["pg_1", 21.0, "att_treatment", "ca_treatment", "s4"],
+    ])
+    df["value"] = df["value"].astype(object)
+
+    result = FeatureRanking().compute_metrics(df=df)
+
+    row = result.iloc[0]
+    expected_f, expected_p = scipy_stats.f_oneway([10.0, 11.0], [20.0, 21.0])
+    assert row["F"] == pytest.approx(expected_f)
+    assert row["p_value"] == pytest.approx(expected_p)
+
+
+def test_compute_metrics_drops_non_numeric_values():
+    df = _quantification_frame([
+        ["pg_1", 10.0, "att_treatment", "ca_dmso", "s1"],
+        ["pg_1", 11.0, "att_treatment", "ca_dmso", "s2"],
+        ["pg_1", "not-a-number", "att_treatment", "ca_dmso", "s3"],
+        ["pg_1", 20.0, "att_treatment", "ca_treatment", "s3"],
+        ["pg_1", 21.0, "att_treatment", "ca_treatment", "s4"],
+    ])
+
+    result = FeatureRanking().compute_metrics(df=df)
+
+    row = result.iloc[0]
+    expected_f, expected_p = scipy_stats.f_oneway([10.0, 11.0], [20.0, 21.0])
+    assert row["n_groups"] == 2
+    assert row["F"] == pytest.approx(expected_f)
+    assert row["p_value"] == pytest.approx(expected_p)

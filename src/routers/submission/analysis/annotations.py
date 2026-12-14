@@ -374,6 +374,7 @@ def nx_to_indexed_graph_with_layout(
         nodes.append({
             "tag": node,
             "type": attrs.get("type", "unknown"),
+            "text": attrs.get("text"),
             "x": float(x),
             "y": float(y),
         })
@@ -429,6 +430,7 @@ def nx_to_indexed_graph_with_layout2(
         nodes.append({
             "tag": node,
             "type": attrs.get("type", "unknown"),
+            "text": attrs.get("text"),
             "x": float(x),
             "y": float(y)
         })
@@ -477,13 +479,17 @@ def get_annotation_network(submission_tag : str, annotation_group_tag : str = No
     
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
     if not db.submissions.quantification_exists(tag = submission_tag, type = "proteins"): raise HTTPException(status_code=404, detail="No quantification data found for this submission.")
-    cache_key = db_cache_runtime.make_cache_key(key_data = ["db.submission.get_network",submission_tag, annotation_group_tag, show_quantified_proteins_only, min_proteins])  
+    #the cache key is versioned: entries written before the annotation texts (pathway names)
+    #were attached to the network nodes must not be served anymore, otherwise e.g. the KEGG
+    #pathway background labels would be missing until the old entries expire
+    cache_key = db_cache_runtime.make_cache_key(key_data = ["db.submission.get_network_v2",submission_tag, annotation_group_tag, show_quantified_proteins_only, min_proteins])  
     cached_result =  db_cache_runtime.get(cache_key)
     if cached_result is not None:
         return cached_result
     if db.annotation_groups.exists(tag = annotation_group_tag):
         annotation_tags = db.annotation_groups.get_annotations(group_tag = annotation_group_tag)
         graph_data = []
+        annotation_texts = {}
         for annotation_tag in annotation_tags:
             if db.annotations.exists(tag = annotation_tag): 
                 if db.annotations.count_proteins(tag = annotation_tag) >= min_proteins:
@@ -496,10 +502,14 @@ def get_annotation_network(submission_tag : str, annotation_group_tag : str = No
                         if show_quantified_proteins_only:
                             protein_tags = isin[isin].index.tolist()
                             
+                        annotation_texts[annotation_tag] = db.annotations.get_text(tag = annotation_tag)
                         graph_data.append((annotation_tag, protein_tags))
         if len(graph_data) == 0:
             raise HTTPException(status_code=404, detail="No annotations found for this submission with the given parameters. Or none of the proteins in the annotations are quantified in this submission.")
         G = make_graph(graph_data)
+        #attach the annotation texts (e.g. pathway names) to the annotation nodes
+        #so the frontend can label them without extra requests
+        nx.set_node_attributes(G, annotation_texts, "text")
         result = nx_to_indexed_graph_with_layout(
                 G,
                 center_type="annotation",   # or center_nodes=["Pathway_A", "Pathway_B"]
