@@ -49,7 +49,7 @@ def search_plates(search : str = None,
                   user_tag : str = None,
                   submission_tag : str = None,
                   runlist_tag : str = None,
-                  trait_tags : List[str] = Query(None, description="Trait tags (storage attribute group) the plates must have (AND semantics)."),
+                  trait_tags : str = Query(None, description="Trait tags (storage attribute group) the plates must have (AND semantics), semicolon-separated."),
                   created_after : float = Query(None, description="Only plates created at or after this timestamp (ms since epoch)."),
                   created_before : float = Query(None, description="Only plates created at or before this timestamp (ms since epoch)."),
                   limit : int = Query(50, ge=1, le=500),
@@ -63,7 +63,8 @@ def search_plates(search : str = None,
     the tags of the runlists using the plate. Only visible to curators and admins.
     """
     return db.plates.search(search=search, user_tag=user_tag, submission_tag=submission_tag,
-                             runlist_tag=runlist_tag, trait_tags=trait_tags,
+                             runlist_tag=runlist_tag,
+                             trait_tags=[t for t in trait_tags.split(";") if t.strip()] if trait_tags else None,
                              created_after=created_after, created_before=created_before,
                              limit=limit, offset=offset)
 
