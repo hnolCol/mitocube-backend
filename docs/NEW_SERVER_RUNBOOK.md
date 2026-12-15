@@ -5,7 +5,7 @@ real migration from an Ubuntu 20.04 VM. Covers SSH access, security groups, serv
 user and permissions, Docker databases, data migration, secrets handling, and the
 nginx/TLS front end.
 
-> Tested flow. Commands assume the instance IP is `141.5.103.211`, the SSH user is
+> Tested flow. Commands assume the instance IP is `<instance-ip>`, the SSH user is
 > `cloud`, and the domain is `mitocube.age.mpg.de` — adjust to your values.
 
 ---
@@ -35,7 +35,7 @@ chmod 600 ~/.ssh/mitocube_ed25519          # private key: owner-only, or ssh ref
 chmod 600 ~/.ssh/mitocubev2
 
 # connect
-ssh -i ~/.ssh/mitocube_ed25519 cloud@141.5.103.211
+ssh -i ~/.ssh/mitocube_ed25519 cloud@<instance-ip>
 ```
 
 Rules of thumb:
@@ -43,7 +43,7 @@ Rules of thumb:
   goes to the server (`~/.ssh/authorized_keys`).
 - `~/.ssh/known_hosts` holds the *server's public host keys*. If the instance is
   recreated, its host key changes and you get "REMOTE HOST IDENTIFICATION HAS
-  CHANGED" — fix with `ssh-keygen -R 141.5.103.211` and reconnect (expected after
+  CHANGED" — fix with `ssh-keygen -R <instance-ip>` and reconnect (expected after
   a rebuild, not an attack).
 - If the web console can't paste, inject the key at instance creation (dashboard
   key pair or cloud-init `ssh_authorized_keys`) or fetch it with
@@ -53,7 +53,7 @@ Rules of thumb:
 - Convenience `~/.ssh/config`:
   ```
   Host mitocube
-      HostName 141.5.103.211
+      HostName <instance-ip>
       User cloud
       IdentityFile ~/.ssh/mitocube_ed25519
   ```
@@ -145,7 +145,7 @@ MFA users. `JWT_KEY`/`JWT_SHARE_KEY` may be rotated (only invalidates sessions).
 # old server -> Mac -> new server (sudo cat because /etc/mitocube/.env is root-only):
 ssh -i ~/.ssh/mitocubev2 cloud@<old-ip> "sudo cat /etc/mitocube/.env" > ~/old-.env
 chmod 600 ~/old-.env
-scp -i ~/.ssh/mitocubev2 ~/old-.env cloud@141.5.103.211:/tmp/new-.env
+scp -i ~/.ssh/mitocubev2 ~/old-.env cloud@<instance-ip>:/tmp/new-.env
 # new server:
 sudo mv /tmp/new-.env /etc/mitocube/.env
 sudo chown root:mitocube /etc/mitocube/.env && sudo chmod 640 /etc/mitocube/.env
@@ -212,8 +212,8 @@ sudo docker start neo4j-server
 
 # transfer: old server -> Mac -> new server
 scp -i ~/.ssh/mitocubev2 cloud@<old-ip>:<old-backup>/neo4j.dump ~/neo4j-dump-from-old
-scp -i ~/.ssh/mitocubev2 ~/neo4j-dump-from-old cloud@141.5.103.211:/tmp/neo4j.dump
-ssh cloud@141.5.103.211 "sudo mv /tmp/neo4j.dump /opt/neo4j/backup/ && sudo chmod 640 /opt/neo4j/backup/neo4j.dump"
+scp -i ~/.ssh/mitocubev2 ~/neo4j-dump-from-old cloud@<instance-ip>:/tmp/neo4j.dump
+ssh cloud@<instance-ip> "sudo mv /tmp/neo4j.dump /opt/neo4j/backup/ && sudo chmod 640 /opt/neo4j/backup/neo4j.dump"
 
 # NEW server — load BEFORE first start of the server container:
 sudo docker run --rm -v /opt/neo4j/data:/data -v /opt/neo4j/backup:/backup \
@@ -224,6 +224,59 @@ sudo docker run --rm -v /opt/neo4j/data:/data -v /opt/neo4j/backup:/backup \
 # verify:
 sudo docker exec -it neo4j-server cypher-shell -u neo4j -p <pw> -a 127.0.0.1:7687 "MATCH (n) RETURN count(n);"
 ```
+
+### Neo4j memory sizing (important for large proteomics uploads)
+
+Docs recommend 16 GB+ RAM for production (heap 4–8g, pagecache 2g). On a smaller
+shared VM, cap Neo4j via env vars (they override `neo4j.conf`; editing the config
+inside the container is NOT persistent). Docker cannot change env vars on a running
+container — recreate it with the same volumes (data persists in `/opt/neo4j/data`):
+
+```bash
+sudo docker rm -f neo4j-server
+sudo docker run -d --name neo4j-server \
+    -p 127.0.0.1:7474:7474 -p 127.0.0.1:7687:7687 \
+    -v /opt/neo4j/data:/data -v /opt/neo4j/plugins:/plugins -v /opt/neo4j/logs:/logs \
+    -v /opt/neo4j/import:/import -v /opt/neo4j/backup:/backup \
+    --env NEO4J_AUTH=neo4j/<pw-from-.env> \
+    --env NEO4J_PLUGINS='["apoc", "graph-data-science"]' \
+    --env NEO4J_dbms_security_procedures_unrestricted='apoc.*,gds.*' \
+    --env NEO4J_dbms_security_procedures_allowlist='apoc.*,gds.*' \
+    --env NEO4J_server_memory_heap_initial__size=2g \
+    --env NEO4J_server_memory_heap_max__size=2g \
+    --env NEO4J_server_memory_pagecache_size=1g \
+    --restart unless-stopped \
+    neo4j:5.26.26
+# tip: save this docker run as /usr/local/bin/start-neo4j.sh for reuse
+```
+
+Verify: `sudo docker logs neo4j-server | grep -i heap` and a cypher-shell `MATCH (n) RETURN count(n);`.
+Also keep disk headroom: with ~4.6 GB of DB data, cap backup retention (e.g. keep 7 dumps).
+
+### Backup routine (nightly dump + offsite copy)
+
+```bash
+sudo tee /usr/local/bin/neo4j-backup.sh > /dev/null <<'EOF'
+#!/bin/bash
+set -e
+DATE=$(date +%F_%H%M)
+sudo docker stop neo4j-server
+sudo docker run --rm \
+    -v /opt/neo4j/data:/data -v /opt/neo4j/backup:/backup \
+    --entrypoint neo4j-admin neo4j:5.26.26 \
+    database dump neo4j --to-path=/backup/neo4j-$DATE.dump --overwrite-destination=true
+sudo docker start neo4j-server
+ls -t /opt/neo4j/backup/neo4j-*.dump | tail -n +8 | xargs -r rm -f   # keep 7
+EOF
+sudo chmod 750 /usr/local/bin/neo4j-backup.sh
+printf '0 2 * * * root /usr/local/bin/neo4j-backup.sh >> /var/log/neo4j-backup.log 2>&1\n' | sudo tee /etc/cron.d/neo4j-backup
+# offsite: from your Mac, pull the newest dump weekly:
+#   ssh -i ~/.ssh/mitocubev2 cloud@<instance-ip> "sudo cp \$(ls -t /opt/neo4j/backup/neo4j-*.dump | head -1) /tmp/latest.dump && sudo chmod 644 /tmp/latest.dump"
+#   scp -i ~/.ssh/mitocubev2 cloud@<instance-ip>:/tmp/latest.dump ~/backups/
+```
+
+> Never commit real IPs, hostnames with internal meaning, or credentials to docs —
+> use placeholders like `<instance-ip>` in anything pushed to GitHub.
 
 ## 9. Backend systemd service
 
@@ -286,7 +339,7 @@ the build is heavy); copy only the static output:
 
 ```bash
 # Mac: cd mitocube-frontend && yarn install && yarn build   (outputs dist/)
-scp -i ~/.ssh/mitocube_ed25519 -r dist cloud@141.5.103.211:/tmp/frontend-build
+scp -i ~/.ssh/mitocube_ed25519 -r dist cloud@<instance-ip>:/tmp/frontend-build
 # server:
 sudo mkdir -p /opt/mitocube/frontend
 sudo mv /tmp/frontend-build /opt/mitocube/frontend/build
