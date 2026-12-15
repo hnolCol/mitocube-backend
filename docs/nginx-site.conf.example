@@ -28,7 +28,7 @@ server {
 
     # TLS 1.3 only; hybrid PQ key exchange first, classical fallbacks after.
     ssl_protocols TLSv1.3;
-    ssl_conf_command Groups X25519MLKEM768:X25519:ECDHE;
+    ssl_conf_command Groups X25519MLKEM768:X25519:secp256r1;
     # NB: no ssl_ciphers line — it only applies to TLS <= 1.2; with TLSv1.3 the
     # AEAD suites (AES_256_GCM, CHACHA20_POLY1305, AES_128_GCM) are always enabled.
     ssl_session_cache shared:SSL:10m;
