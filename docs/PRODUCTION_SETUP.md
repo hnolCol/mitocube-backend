@@ -194,6 +194,22 @@ sudo yum-config-manager --add-repo https://yum.neo4j.com/stable/5
 sudo yum install -y neo4j
 ```
 
+> **Recommended alternative: run Neo4j in Docker** (more reproducible — pinned image
+> `neo4j:5.26.26`, APOC/GDS installed via env, localhost-only ports, survives reboots,
+> identical on every server). See `docs/NEW_SERVER_RUNBOOK.md` (sections 7–8) for the
+> full container commands, dump/load migration, and memory sizing:
+> ```bash
+> sudo docker run -d --name neo4j-server \
+>     -p 127.0.0.1:7474:7474 -p 127.0.0.1:7687:7687 \
+>     -v /opt/neo4j/data:/data -v /opt/neo4j/plugins:/plugins -v /opt/neo4j/logs:/logs \
+>     -v /opt/neo4j/import:/import -v /opt/neo4j/backup:/backup \
+>     --env NEO4J_AUTH=neo4j/<NEO4J_PASSWORD> \
+>     --env NEO4J_PLUGINS='["apoc", "graph-data-science"]' \
+>     --env NEO4J_dbms_security_procedures_unrestricted='apoc.*,gds.*' \
+>     --env NEO4J_dbms_security_procedures_allowlist='apoc.*,gds.*' \
+>     --restart unless-stopped neo4j:5.26.26
+> ```
+
 ### Configure Neo4j
 
 ```bash
