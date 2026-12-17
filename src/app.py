@@ -98,6 +98,7 @@ from routers.impressum import impressum
 from routers.plates import plates
 from routers.tickets import tickets
 from routers.automation import automation
+from routers.health import health
 
 # from routers import play  # route to test things during development ###########################################################
 from lib.lifespan import lifespan
@@ -192,7 +193,8 @@ router_sources = [policy_permissions,
                   modular_procedures,
                   submission_durations,
                   submission_sequences,
-                  automation
+                  automation,
+                  health
 ]
     
 
