@@ -60,7 +60,7 @@ class Neo4JProteomes(ProteomesABC):
         proteome_info = {key : value for key, value in proteome_info.items() if isinstance(value, (str, int, float, bool)) or (isinstance(value, list) and all(isinstance(item, (str, int, float, bool)) for item in value))}
         if "name" in proteome_info and "description" in proteome_info:
             proteome_info["text"] = proteome_info["name"]
-            proteome_info["s"] = f"{proteome_tag} {proteome_info['description']} {proteome_info['name']}"
+            proteome_info["s"] = f"{proteome_tag} {proteome_info['description']} {proteome_info['name']}".lower()
                 
         query = (
             "MERGE (proteome:Proteome:Trait {tag : $proteome_tag}) "
