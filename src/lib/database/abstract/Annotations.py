@@ -286,7 +286,7 @@ class AnnotationsABC(ABC):
         submission_tags : Optional[List[str]]
             Search within specific submissions
         limit : Optional[int]
-            Limit the number of results.
+            Limit the number of results. With group_by_group, the maximum number of returned annotation groups; otherwise the maximum number of returned annotation tags.
         group_by_group : bool
             If True, group results by their annotation group.
         Returns
