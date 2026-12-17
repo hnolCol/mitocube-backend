@@ -28,17 +28,33 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
 )
 
 @router.get("/q", response_model=List[str]|List[Dict])
-def find_annotations(search_string: Optional[str] = None, group_tags: Optional[str] = None, protein_tags: Optional[str] = None, limit : int = None, group_by_group: bool = False, submission_tags: Optional[str] = None, user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
+def find_annotations(search_string: Optional[str] = None, group_tags: Optional[str] = None, protein_tags: Optional[str] = None, limit : int = None, group_by_group: bool = False, submission_tags: Optional[str] = None, user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]|List[Dict]:
     "Finds annotations matching the search criteria."
     check_submission_tags_access(submission_tags = submission_tags, user = user, db = db)
     #TODO add submission tags here  and in find only return if protein is quantified in submission and in that annotation group.
-    tags = db.annotations.find(search_string=search_string, 
+    cache_key = db_cache_runtime.make_cache_key(
+        key_data={
+            "kind": "annotations_find",
+            "user_tag": user.tag,
+            "search_string": search_string,
+            "group_tags": group_tags,
+            "protein_tags": protein_tags,
+            "limit": limit,
+            "group_by_group": group_by_group,
+            "submission_tags": submission_tags,
+        },
+        namespace="annotations_find",
+    )
+    return db_cache_runtime.get_or_compute(
+        cache_key=cache_key,
+        compute_fn=lambda: db.annotations.find(search_string=search_string,
                                group_tags=APIParamString(param = group_tags).param,  #transforms string with semicolon into list
                                protein_tags=APIParamString(param = protein_tags).param,  #transforms string with semicolon into list
                                submission_tags=APIParamString(param = submission_tags).param,  #transforms string with semicolon into list
-                               limit=limit, 
-                               group_by_group=group_by_group)
-    return tags
+                               limit=limit,
+                               group_by_group=group_by_group),
+        cache_time=ANNOTATION_ANALYSIS_CACHE_TIME,
+    )
 
 
 @router.get("/{tag}", response_model=AnnotationsModel)
