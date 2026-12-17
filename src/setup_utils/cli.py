@@ -141,6 +141,12 @@ def step_annotations(args, ctx):
     if args.reactome:
         from setup_utils.reactome_import import run as run_reactome_import
         run_reactome_import(
+            resources_path=args.resources_path,
+            user_tag=lead_user,
+            db=DB,
+                    )
+            
+            
     if args.wikipathways:
         from setup_utils.wikipathways_import import run as run_wikipathways_import
         run_wikipathways_import(
@@ -228,7 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Download KEGG pathways for all UniProt proteomes in the database "
                              "and insert them as per-proteome annotation groups.")
     parser.add_argument("--reactome", action="store_true",
-                        help="Download Reactome pathways for all UniProt proteomes in the database "
+                        help="Download Reactome pathways for all UniProt proteomes in the database ")
     parser.add_argument("--wikipathways", action="store_true",
                         help="Download WikiPathways pathways for all UniProt proteomes in the database "
                              "and insert them as a shared annotation group.")
