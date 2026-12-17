@@ -36,18 +36,18 @@ def get_processing_states(db: DatabaseABC = Depends(get_db)) -> List[Dict]:
     return db.states.list_states(kind=PROCESSING_STATES)
 
 
-@router.post('/submissions', summary="Creates a new submission state. Requires admin rights.")
+@router.post('/submissions', summary="Creates a new submission state. The tag (display order) can be chosen and is optional. Requires admin rights.")
 def add_submission_state(state: StateInsertModel, user=Depends(is_user_admin), db: DatabaseABC = Depends(get_db)) -> Dict:
     try:
-        return db.states.add_state(kind=SUBMISSION_STATES, name=state.name, color=state.color)
+        return db.states.add_state(kind=SUBMISSION_STATES, name=state.name, color=state.color, state_tag=state.tag)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
 
 
-@router.post('/processings', summary="Creates a new sample processing state. Requires admin rights.")
+@router.post('/processings', summary="Creates a new sample processing state. The tag (display order) can be chosen and is optional. Requires admin rights.")
 def add_processing_state(state: StateInsertModel, user=Depends(is_user_admin), db: DatabaseABC = Depends(get_db)) -> Dict:
     try:
-        return db.states.add_state(kind=PROCESSING_STATES, name=state.name, color=state.color)
+        return db.states.add_state(kind=PROCESSING_STATES, name=state.name, color=state.color, state_tag=state.tag)
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error))
 

@@ -33,11 +33,13 @@ class StatesABC(ABC):
         matched as well, the returned tag is always an integer."""
 
     @abstractmethod
-    def add_state(self, kind: str, name: str, color: str) -> Dict:
+    def add_state(self, kind: str, name: str, color: str, state_tag: int = None) -> Dict:
         """Creates a new state of the given kind and returns it as
-        {tag, name, color}. The tag is allocated automatically (spaced by 10
-        above the highest existing tag). Raises a ValueError if the name is
-        already in use."""
+        {tag, name, color}. The tag can be chosen by the admin (it determines
+        the display order of the states) and must not be in use yet; if no tag
+        is given it is allocated automatically (spaced by 10 above the highest
+        existing tag). Raises a ValueError if the name or the tag is already
+        in use."""
 
     @abstractmethod
     def update_state(self, kind: str, state_tag: int, name: str = None, color: str = None) -> Dict:
