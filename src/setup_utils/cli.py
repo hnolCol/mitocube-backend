@@ -138,6 +138,13 @@ def step_annotations(args, ctx):
             user_tag=lead_user,
             db=DB,
         )
+    if args.reactome:
+        from setup_utils.reactome_import import run as run_reactome_import
+        run_reactome_import(
+            resources_path=args.resources_path,
+            user_tag=lead_user,
+            db=DB,
+        )
 
 
 def step_genotypes(args, ctx):
@@ -217,6 +224,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--kegg_pathways", action="store_true",
                         help="Download KEGG pathways for all UniProt proteomes in the database "
                              "and insert them as per-proteome annotation groups.")
+    parser.add_argument("--reactome", action="store_true",
+                        help="Download Reactome pathways for all UniProt proteomes in the database "
+                             "and insert them as a shared annotation group.")
     parser.add_argument("--reviewed_proteins_only", action="store_true",
                         help="Only add reviewed proteins when adding UniProt proteomes.")
     parser.add_argument("--external_resources_xl", action="store_true",
