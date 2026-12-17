@@ -65,3 +65,76 @@ def test_state_update_model_allows_partial_updates():
     model = StateUpdateModel(color="#000000")
     assert model.name is None
     assert model.color == "#000000"
+
+
+class _FakeResult:
+    """Returns one row per execute_query call, in order."""
+
+    def __init__(self, rows):
+        self._rows = list(rows)
+
+    def pop(self):
+        return self._rows.pop(0) if len(self._rows) > 0 else []
+
+
+class _FakeDriver:
+    def __init__(self, rows):
+        self.result = _FakeResult(rows)
+        self.queries = []
+
+    def execute_query(self, query, routing_=None, result_transformer_=None, **kwargs):
+        self.queries.append(query)
+        return self.result.pop()
+
+
+class _StubStates:
+    """Neo4JStates with the tag lookup and seeding replaced by stubs so the
+    deletion logic can be tested without a database."""
+
+    def __init__(self, rows):
+        from lib.database.neo4j.States import Neo4JStates, KIND_CONFIG
+        self._inner = Neo4JStates.__new__(Neo4JStates)
+        self._inner._driver = _FakeDriver(rows)
+        self._inner._config = lambda kind: KIND_CONFIG[kind]
+        self._inner._match_state = lambda kind, tag: {"tag": int(tag), "name": "X", "color": "#000000"}
+        self._inner._seed_states = lambda kind: None
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
+def test_delete_state_blocked_by_any_non_user_relationship():
+    from lib.database.abstract.States import SUBMISSION_STATES
+    states = _StubStates([[2]])  # 2 relationships to non-User nodes (e.g. IN_STATE, REQUIRES_STATE)
+    with pytest.raises(ValueError):
+        states.delete_state(kind=SUBMISSION_STATES, state_tag=20)
+    assert all("DETACH DELETE" not in query for query in states._inner._driver.queries)
+
+
+def test_delete_state_blocked_by_single_non_user_relationship():
+    from lib.database.abstract.States import PROCESSING_STATES
+    states = _StubStates([[1]])  # a single IN_PROCESSING_STATE reference
+    with pytest.raises(ValueError):
+        states.delete_state(kind=PROCESSING_STATES, state_tag=50)
+
+
+def test_delete_state_allows_only_user_relationships():
+    from lib.database.abstract.States import SUBMISSION_STATES
+    states = _StubStates([[0]])  # all relationships (if any) point to User nodes
+    assert states.delete_state(kind=SUBMISSION_STATES, state_tag=20) is True
+    assert any("DETACH DELETE" in query for query in states._inner._driver.queries)
+    isolation_query = states._inner._driver.queries[0]
+    assert "WHERE NOT (other:User)" in isolation_query
+    assert "(state)-[rel]-(other)" in isolation_query
+
+
+def test_delete_state_unknown_state_raises_keyerror():
+    from lib.database.abstract.States import SUBMISSION_STATES
+    from lib.database.neo4j.States import Neo4JStates, KIND_CONFIG
+    states = Neo4JStates.__new__(Neo4JStates)
+    states._driver = _FakeDriver([])
+    states._config = lambda kind: KIND_CONFIG[kind]
+    states._match_state = lambda kind, tag: None
+    states._seed_states = lambda kind: None
+    with pytest.raises(KeyError):
+        states.delete_state(kind=SUBMISSION_STATES, state_tag=999)

@@ -13,7 +13,6 @@ KIND_CONFIG = {
         "enums": SubmissionStatesEnums,
         "colors": SubmissionStateColors,
         "usage_patterns": ["(source)-[:IN_STATE]->(state)"],
-        "requires_patterns": ["(attribute:Attribute)-[:REQUIRES_STATE]->(state)"],
     },
     PROCESSING_STATES: {
         "label": "SampleProcessingState",
@@ -21,7 +20,6 @@ KIND_CONFIG = {
         "enums": SampleProcessingStatesEnums,
         "colors": SampleProcessingStateColors,
         "usage_patterns": ["(sample:Sample)-[:IN_PROCESSING_STATE]->(state)"],
-        "requires_patterns": [],
     },
 }
 
@@ -200,16 +198,21 @@ class Neo4JStates(StatesABC):
         state = self._match_state(kind, state_tag)
         if state is None:
             raise KeyError(f"The state {state_tag} does not exist.")
+        # Deletion is only allowed for a truly isolated state node: the node
+        # must have no relationship at all, except (optionally) a created-by
+        # relationship to a User node. Any other reference (submissions,
+        # samples, attributes, timelines, ...) blocks the deletion.
         query = (
             f"MATCH (state:{config['label']}) "
             "WHERE state.tag = $tag OR toString(state.tag) = $tag_str "
-            f"RETURN {self._pattern_count(config['usage_patterns'] + config['requires_patterns'])} AS usage "
+            "RETURN size([(state)-[rel]-(other) WHERE NOT (other:User) | 1]) AS references, "
+            "size([(state)-[rel]-(other) | 1]) AS total "
         )
         rows = self._driver.execute_query(
             query, routing_="r", tag=state["tag"], tag_str=str(state["tag"]), result_transformer_=Result.value)
-        usage = rows[0] if len(rows) > 0 else 0
-        if usage > 0:
-            raise ValueError("The state is used by a submission, sample or attribute and can not be deleted.")
+        references = rows[0] if len(rows) > 0 else 0
+        if references > 0:
+            raise ValueError("The state is referenced by a submission, sample or another node and can not be deleted.")
         delete_query = (
             f"MATCH (state:{config['label']}) "
             "WHERE state.tag = $tag OR toString(state.tag) = $tag_str "

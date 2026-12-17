@@ -49,9 +49,11 @@ class StatesABC(ABC):
     @abstractmethod
     def delete_state(self, kind: str, state_tag: int) -> bool:
         """Deletes a state. Raises a KeyError if the state does not exist and
-        a ValueError if the state is used by any submission or sample (current
-        or historical); used states can never be deleted. Returns True if the
-        state was deleted."""
+        a ValueError if the state node is not truly isolated: deletion is only
+        possible when the node has no relationship at all, except (optionally)
+        a created-by relationship to a User node. Any other reference (a
+        submission, sample, attribute, ...) blocks the deletion. Returns True
+        if the state was deleted."""
 
     @abstractmethod
     def count_usage(self, kind: str, state_tag: int) -> int:
