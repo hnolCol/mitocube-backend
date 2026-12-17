@@ -55,6 +55,7 @@ from routers.instruments import instruments
 from routers.annotations import permissions as annotation_permissions
 from routers.annotations import annotations
 from routers.annotations import kegg_pathways as annotation_kegg_pathways
+from routers.annotations import reactome as annotation_reactome
 from routers.annotations import wikipathways as annotation_wikipathways
 from routers.rc import rc
 from routers.proteomes import proteomes
@@ -149,6 +150,7 @@ router_sources = [policy_permissions,
                   annotation_permissions,
                   annotations, 
                   annotation_kegg_pathways, 
+                  annotation_reactome, 
                   annotation_wikipathways, 
                   rc, 
                   proteomes, 
