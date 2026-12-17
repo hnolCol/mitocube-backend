@@ -17,6 +17,8 @@ from config.settings.metatexts import MetaTexts
 from config.settings.email import get_email_settings
 
 from config.enums.states import SubmissionStatesEnums
+from lib.database.abstract.States import SUBMISSION_STATES
+from services.states import coerce_state_tag
 from config.models.parameter import APIParamString, APIParamInt
 from config.models.news.news import NewsModel, NewsInsertModel
 
@@ -754,7 +756,7 @@ def get_submission_attributes(submission_tag : str,
 @router.patch("/submissions/{submission_tag}/state/{state_tag}")
 def update_submission_state(background_task : BackgroundTasks, 
                           submission_tag : str, 
-                          state_tag : SubmissionStatesEnums, 
+                          state_tag : int, 
                           user : UserModel = Depends(is_curator_or_scoped_group_curator), db : DatabaseABC = Depends(get_db)) -> bool:
     """
     Updates the state of a submission. The user must be at least curator to update the state.
@@ -764,7 +766,7 @@ def update_submission_state(background_task : BackgroundTasks,
     ----------
     background_task : BackgroundTasks
         Background task to send an email in the background.
-    state_tag : SubmissionStatesEnums
+    state_tag : int
         The new state to set.
     submission_tag : str
         The tag of the submission to update.
@@ -783,7 +785,12 @@ def update_submission_state(background_task : BackgroundTasks,
     """
     
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
-  
+    state_tag = coerce_state_tag(state_tag)
+    new_state = db.states.get_state(kind=SUBMISSION_STATES, state_tag=state_tag)
+    if new_state is None:
+        raise HTTPException(status_code=404, detail=f"The state {state_tag} was not found.")
+    state_name = new_state["name"]
+
     ok = db.submissions.update_state(tag = submission_tag, new_state = state_tag, user_tag = user.tag)
 
     if ok:
@@ -807,7 +814,7 @@ def update_submission_state(background_task : BackgroundTasks,
                              body={
                                  "app_name" : GENERAL_SETTINGS.app_name,
                                  "first_name" : ", ".join(first_names),
-                                 "state" : SubmissionStatesEnums(state_tag).name,
+                                 "state" : state_name,
                                  "title" : submission_title,
                                  "submission_label" : submission_tag,
                                  "submission_url" : f"{GENERAL_SETTINGS.url}submissions/{submission_tag}" #pydanitc HttpUrl (url) returns www.__.com/  

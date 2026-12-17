@@ -53,6 +53,7 @@ from lib.database.neo4j.Plates import Neo4JPlates
 from lib.database.neo4j.PATs import Neo4JPATs
 from lib.database.neo4j.Sequences import Neo4JSequences
 from lib.database.neo4j.SampleProcessingStates import Neo4JSampleProcessingStates
+from lib.database.neo4j.States import Neo4JStates
 import pandas as pd 
 class MCNeo4JDatabase(DatabaseABC):
     
@@ -123,6 +124,7 @@ class MCNeo4JDatabase(DatabaseABC):
         self.pats = Neo4JPATs(driver = self.connection.driver)
         self.sequences = Neo4JSequences(driver = self.connection.driver)
         self.sample_processing_states = Neo4JSampleProcessingStates(driver = self.connection.driver)
+        self.states = Neo4JStates(driver = self.connection.driver)
         #checks if all is correctly defined 
         self.__create_fulltext_search()
         super(MCNeo4JDatabase, self).__init__()

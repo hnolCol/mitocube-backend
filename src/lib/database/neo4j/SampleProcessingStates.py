@@ -1,6 +1,5 @@
 from typing import Dict, List, Optional
 from neo4j import Driver, Result
-from config.enums.sample_states import SampleProcessingStatesEnums
 from lib.database.abstract.SampleProcessingStates import SampleProcessingStatesABC
 
 
@@ -23,7 +22,7 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
         r = self._driver.execute_query(query, routing_="r", sample_tag=sample_tag, result_transformer_=Result.value)
         return r[0] if len(r) > 0 else None
 
-    def set_state(self, sample_tags: List[str], state: SampleProcessingStatesEnums, user_tag: str = None) -> List[str]:
+    def set_state(self, sample_tags: List[str], state_tag: int, state_text: str = None, user_tag: str = None) -> List[str]:
         """Sets the processing state for a list of samples in bulk (e.g. a whole
         plate or all selected samples of a submission). Returns the tags of the
         samples that were updated. The SampleProcessingState nodes are created
@@ -33,19 +32,21 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
             "MATCH (sample:Sample {tag : sample_tag}) "
             "MERGE (state:SampleProcessingState {tag : $state_tag}) "
             "ON CREATE SET state.text = $state_text, state.created_at = timestamp() "
+            "ON MATCH SET state.text = coalesce(state.text, $state_text) "
             "CREATE (sample)-[r:IN_PROCESSING_STATE]->(state) "
             "SET r.created_at = timestamp(), r.user_tag = $user_tag "
             "RETURN collect(sample.tag) AS updated_sample_tags "
         )
         r = self._driver.execute_query(
             query, routing_="w",
-            sample_tags=list(sample_tags), state_tag=int(state), state_text=state.name, user_tag=user_tag,
+            sample_tags=list(sample_tags), state_tag=int(state_tag), state_text=state_text, user_tag=user_tag,
             result_transformer_=Result.value)
         return r[0] if len(r) > 0 else []
 
-    def get_state(self, sample_tag: str) -> Optional[SampleProcessingStatesEnums]:
+    def get_state(self, sample_tag: str) -> Optional[int]:
         """Returns the current processing state of a sample or None if the
-        sample has no processing state yet."""
+        sample has no processing state yet. The tag is returned as an integer,
+        also when it is stored as a string in the database."""
         query = (
             "MATCH (sample:Sample {tag : $sample_tag})-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
             "RETURN state.tag AS state_tag ORDER BY r.created_at DESC LIMIT 1 "
@@ -53,7 +54,7 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
         r = self._driver.execute_query(query, routing_="r", sample_tag=sample_tag, result_transformer_=Result.value)
         if len(r) == 0 or r[0] is None:
             return None
-        return SampleProcessingStatesEnums(r[0])
+        return int(r[0])
 
     def get_state_history(self, sample_tag: str) -> List[Dict]:
         """Returns the complete processing state history of a sample (state_tag,
@@ -67,7 +68,7 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
         r = self._driver.execute_query(query, routing_="r", sample_tag=sample_tag, result_transformer_=Result.data)
         return r
 
-    def get_samples_in_state(self, submission_tag: str, state: SampleProcessingStatesEnums) -> List[str]:
+    def get_samples_in_state(self, submission_tag: str, state_tag : int) -> List[str]:
         """Returns the tags of the samples of a submission whose latest processing
         state is the given state."""
         query = (
@@ -80,7 +81,7 @@ class Neo4JSampleProcessingStates(SampleProcessingStatesABC):
             "RETURN sample.tag "
         )
         return self._driver.execute_query(
-            query, routing_="r", submission_tag=submission_tag, state_tag=int(state),
+            query, routing_="r", submission_tag=submission_tag, state_tag=int(state_tag),
             result_transformer_=Result.value)
 
     def get_state_counts(self, submission_tag: str) -> Dict[int, int]:

@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional
-from config.enums.sample_states import SampleProcessingStatesEnums
 
 
 class SampleProcessingStatesABC(ABC):
@@ -18,14 +17,16 @@ class SampleProcessingStatesABC(ABC):
         the sample does not exist."""
 
     @abstractmethod
-    def set_state(self, sample_tags: List[str], state: SampleProcessingStatesEnums, user_tag: str = None) -> List[str]:
+    def set_state(self, sample_tags: List[str], state_tag: int, state_text: str = None, user_tag: str = None) -> List[str]:
         """Sets the processing state for a list of samples in bulk (e.g. a whole
         plate or all selected samples of a submission). Returns the tags of the
         samples that were updated. The SampleProcessingState nodes are created
-        on the fly if they do not exist yet."""
+        on the fly if they do not exist yet. The state is referenced by its
+        immutable integer tag; the state_text is the current (admin-editable)
+        name of the state and is only set when the node is created."""
 
     @abstractmethod
-    def get_state(self, sample_tag: str) -> Optional[SampleProcessingStatesEnums]:
+    def get_state(self, sample_tag: str) -> Optional[int]:
         """Returns the current processing state of a sample or None if the
         sample has no processing state yet."""
 
@@ -35,7 +36,7 @@ class SampleProcessingStatesABC(ABC):
         state_text, created_at, user_tag) ordered by time."""
 
     @abstractmethod
-    def get_samples_in_state(self, submission_tag: str, state: SampleProcessingStatesEnums) -> List[str]:
+    def get_samples_in_state(self, submission_tag: str, state_tag: int) -> List[str]:
         """Returns the tags of the samples of a submission whose latest processing
         state is the given state."""
 
