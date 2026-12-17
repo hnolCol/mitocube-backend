@@ -873,30 +873,32 @@ class Neo4JAnnotations(AnnotationsABC):
     def find(self, search_string: Optional[str] = None, group_tags: Optional[List[str]] = None,  protein_tags: Optional[List[str]] = None, submission_tags: Optional[List[str]] = None, limit: Optional[int] = None, group_by_group = False) -> List[str]:
 
         where_clauses = []
-        query = (
-                "MATCH (ag:AnnotationGroup)-[:HAS_ANNOTATION]->(a:Annotation) "
-            )
-        if group_tags is not None:
-            query += "WHERE ag.tag IN $group_tags "
-                
         if submission_tags is not None:
-            where_clauses.append("""EXISTS {
-                (s:Submission)-[:HAS_SAMPLE]->(:Sample)-[:QUANTIFIED]->(pg:ProteinGroup)-[:HAS_PROTEINS]->(:Protein)<-[:ANNOTATES]-(a:Annotation)
-                WHERE s.tag IN $submission_tags
-            }""")
+            match_clauses = [
+                "MATCH (s:Submission) ",
+                "MATCH (s)-[:HAS_SAMPLE]->(:Sample)-[:QUANTIFIED]->(pg:ProteinGroup)-[:HAS_PROTEINS]->(:Protein)<-[:ANNOTATES]-(a:Annotation) ",
+                "MATCH (ag:AnnotationGroup)-[:HAS_ANNOTATION]->(a) ",
+            ]
+            where_clauses.append("s.tag IN $submission_tags ")
+        else:
+            match_clauses = [
+                "MATCH (ag:AnnotationGroup)-[:HAS_ANNOTATION]->(a:Annotation) ",
+            ]
+        if group_tags is not None:
+            where_clauses.append("ag.tag IN $group_tags ")
         if protein_tags is not None:
             where_clauses.append("EXISTS {(a)-[:ANNOTATES]->(p:Protein) WHERE p.tag in $protein_tags} ")
-                
 
         if search_string is not None and search_string != "":
-
             where_clauses.append("toLower(a.text) CONTAINS $search_string ")
-        
-        query += "WHERE " + " AND ".join(where_clauses) + " " if where_clauses else ""
+
+        query = "".join(match_clauses)
+        if where_clauses:
+            query += "WHERE " + " AND ".join(where_clauses) + " "
         if group_by_group:
-            query += "RETURN ag.tag, a.tag "
-        else: 
-            query += "RETURN a.tag "
+            query += "RETURN DISTINCT ag.tag, a.tag "
+        else:
+            query += "RETURN DISTINCT a.tag "
         
         if limit is not None:
             query += "LIMIT $limit"
