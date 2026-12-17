@@ -19,6 +19,7 @@ from lib.database.abstract.Genotypes import GenotypeABC
 from lib.database.abstract.Peptides import PeptidesABC
 from lib.database.abstract.Sequences import SequencesABC
 from lib.database.abstract.SampleProcessingStates import SampleProcessingStatesABC
+from lib.database.abstract.States import StatesABC
 from lib.database.abstract.Precursors import PrecursorsABC
 from lib.database.abstract.PTMSites import PTMSitesABC
 from lib.database.abstract.QC import QCABC
@@ -140,6 +141,7 @@ class DatabaseABC(ABC):
     pats : PATABC = None
     sequences : SequencesABC = None
     sample_processing_states : SampleProcessingStatesABC = None
+    states : StatesABC = None
 
     def __init__(self):
         """The abstract database class that defines
@@ -352,6 +354,10 @@ class DatabaseABC(ABC):
             raise NotImplementedError("A database class must have the sample_processing_states attribute defined.")
         if not isinstance(self.sample_processing_states, SampleProcessingStatesABC):
             raise TypeError("The sample_processing_states class must be an instance of the SampleProcessingStatesABC.")
+        if self.states is None:
+            raise NotImplementedError("A database class must have the states attribute defined.")
+        if not isinstance(self.states, StatesABC):
+            raise TypeError("The states class must be an instance of the StatesABC.")
 
     def submission_exists(self, tag : str) -> bool:
         """Checks if the tag is associated with a dataset. 

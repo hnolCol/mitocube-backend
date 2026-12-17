@@ -4,7 +4,9 @@ from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 from typing import Dict, List
 
-from config.enums.sample_states import SampleProcessingStatesEnums, SampleProcessingStateColors
+from config.enums.sample_states import SampleProcessingStatesEnums
+from lib.database.abstract.States import PROCESSING_STATES
+from services.states import coerce_state_tag
 from config.models.user import UserModel
 
 from services.users import get_user_from_token, is_user_at_least_curator
@@ -21,13 +23,13 @@ class BulkSampleProcessingStateModel(BaseModel):
     """Bulk update of the processing state of a list of samples, e.g. all
     selected samples of a submission or a whole plate."""
     sample_tags: List[str]
-    state: SampleProcessingStatesEnums
+    state: int
 
 
 @router.get("/processing_states", summary="Returns the sample processing states enum as well as the colors associated with the states.")
-def get_processing_states(user: UserModel = Depends(get_user_from_token)) -> Dict:
-    return {state.name: {"tag": int(state.value), "color": SampleProcessingStateColors[state.name].value}
-            for state in SampleProcessingStatesEnums}
+def get_processing_states(user: UserModel = Depends(get_user_from_token), db: DatabaseABC = Depends(get_db)) -> Dict:
+    return {state["name"]: {"tag": state["tag"], "color": state["color"]}
+            for state in db.states.list_states(kind=PROCESSING_STATES)}
 
 
 @router.get("/{sample_tag}/processing_state", response_model=int, summary="Returns the current processing state of a sample.")
@@ -61,8 +63,13 @@ def set_sample_processing_state(update: BulkSampleProcessingStateModel, user: Us
     any time (including setting a sample back for a re-digest). Only curators and
     admins may set sample processing states. Returns the tags of the samples that
     were updated."""
+    state_tag = coerce_state_tag(update.state)
+    state = db.states.get_state(kind=PROCESSING_STATES, state_tag=state_tag)
+    if state is None:
+        raise HTTPException(status_code=404, detail=f"The state {state_tag} was not found.")
     updated_sample_tags = db.sample_processing_states.set_state(sample_tags=update.sample_tags,
-                                                                state=update.state,
+                                                                state_tag=state_tag,
+                                                                state_text=state["name"],
                                                                 user_tag=user.tag)
     if len(updated_sample_tags) == 0:
         raise HTTPException(status_code=404, detail="None of the samples was found.")
