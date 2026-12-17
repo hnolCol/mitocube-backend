@@ -138,3 +138,45 @@ def test_delete_state_unknown_state_raises_keyerror():
     states._seed_states = lambda kind: None
     with pytest.raises(KeyError):
         states.delete_state(kind=SUBMISSION_STATES, state_tag=999)
+
+
+def test_state_insert_model_accepts_optional_tag():
+    model = StateInsertModel(name="measuring paused", color="#123456", tag=25)
+    assert model.tag == 25
+    assert model.name == "MEASURING_PAUSED"
+    model = StateInsertModel(name="done", color="#123456")
+    assert model.tag is None
+
+
+def _states_stub(existing):
+    from lib.database.neo4j.States import Neo4JStates, KIND_CONFIG
+    states = Neo4JStates.__new__(Neo4JStates)
+    states._driver = _FakeDriver([[{"tag": 25, "name": "NEW_STATE", "color": "#123456"}]])
+    states._config = lambda kind: KIND_CONFIG[kind]
+    states._seed_states = lambda kind: None
+    states.list_states = lambda kind: existing
+    states._get_next_tag = lambda kind: 70
+    states._match_state = lambda kind, tag: (
+        next((entry for entry in existing if entry["tag"] == tag), None))
+    return states
+
+
+def test_add_state_with_chosen_tag():
+    from lib.database.abstract.States import SUBMISSION_STATES
+    states = _states_stub([{"tag": 20, "name": "MEASURING", "color": "#000000"}])
+    state = states.add_state(kind=SUBMISSION_STATES, name="NEW_STATE", color="#123456", state_tag=25)
+    assert state == {"tag": 25, "name": "NEW_STATE", "color": "#123456"}
+
+
+def test_add_state_rejects_tag_already_in_use():
+    from lib.database.abstract.States import SUBMISSION_STATES
+    states = _states_stub([{"tag": 20, "name": "MEASURING", "color": "#000000"}])
+    with pytest.raises(ValueError):
+        states.add_state(kind=SUBMISSION_STATES, name="NEW_STATE", color="#123456", state_tag=20)
+
+
+def test_add_state_allocates_tag_when_not_given():
+    from lib.database.abstract.States import SUBMISSION_STATES
+    states = _states_stub([{"tag": 20, "name": "MEASURING", "color": "#000000"}])
+    states.add_state(kind=SUBMISSION_STATES, name="NEW_STATE", color="#123456")
+    assert "70" in states._driver.queries[0] or "$tag" in states._driver.queries[0]

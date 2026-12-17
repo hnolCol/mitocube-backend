@@ -135,13 +135,18 @@ class Neo4JStates(StatesABC):
         max_tag = rows[0] if len(rows) > 0 and rows[0] is not None else None
         return max(max_tag if max_tag is not None else enum_max, enum_max) + 10
 
-    def add_state(self, kind: str, name: str, color: str) -> Dict:
+    def add_state(self, kind: str, name: str, color: str, state_tag: int = None) -> Dict:
         config = self._config(kind)
         name_prop = config["name_prop"]
         existing = self.list_states(kind)
         if any(state["name"].upper() == name.upper() for state in existing):
             raise ValueError(f"The state name {name} is already in use.")
-        tag = self._get_next_tag(kind)
+        if state_tag is None:
+            tag = self._get_next_tag(kind)
+        else:
+            tag = int(state_tag)
+            if any(state["tag"] == tag for state in existing) or self._match_state(kind, tag) is not None:
+                raise ValueError(f"The state tag {tag} is already in use.")
         query = (
             f"CREATE (state:{config['label']} {{tag : $tag, {name_prop} : $name, color : $color, created_at : timestamp()}}) "
             f"RETURN toInteger(state.tag) AS tag, state.{name_prop} AS name, state.color AS color "

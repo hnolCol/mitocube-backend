@@ -2,14 +2,23 @@ from typing import Optional
 
 from pydantic import BaseModel, field_validator
 
-from services.states import normalize_state_name, validate_state_color
+from services.states import coerce_state_tag, normalize_state_name, validate_state_color
 
 
 class StateInsertModel(BaseModel):
-    """A new state definition. The tag is allocated by the backend and can
-    never be chosen or changed."""
+    """A new state definition. The tag is immutable once created: it can be
+    chosen on creation (it determines the display order of the states) or is
+    allocated by the backend if left empty."""
+    tag: Optional[int] = None
     name: str
     color: str
+
+    @field_validator("tag")
+    @classmethod
+    def validate_tag(cls, value: Optional[int]) -> Optional[int]:
+        if value is None:
+            return value
+        return coerce_state_tag(value)
 
     @field_validator("name")
     @classmethod
