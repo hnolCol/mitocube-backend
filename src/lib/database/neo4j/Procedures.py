@@ -44,6 +44,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
                                output_attribute_tags: List[str] = None,
                                success_submission_state: str = None,
                                required_submission_state: str = None,
+                               success_sample_state: str = None,
+                               required_sample_state: str = None,
                                pubmed_ids: List[str] = None,
                                min_output_wells_per_sample: int = 1,
                                max_output_wells_per_sample: int = None) -> str:
@@ -58,6 +60,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "output_attribute_tags": sorted(output_attribute_tags or []),
             "success_submission_state": success_submission_state,
             "required_submission_state": required_submission_state,
+            "success_sample_state": success_sample_state,
+            "required_sample_state": required_sample_state,
             "pubmed_ids": sorted(pubmed_ids or []),
             "min_output_wells_per_sample": min_output_wells_per_sample,
             "max_output_wells_per_sample": max_output_wells_per_sample,
@@ -71,6 +75,14 @@ class Neo4JModularProcedures(ModularProceduresABC):
             return
         if success_submission_state not in [state.name for state in SubmissionStatesEnums]:
             raise ValueError(f"Unknown submission state: {success_submission_state}")
+
+    def _validate_sample_processing_state(self, sample_state) -> None:
+        """Validates that the optional required/success sample processing state is the name of a sample processing state."""
+        from config.enums.sample_states import SampleProcessingStatesEnums
+        if sample_state is None:
+            return
+        if sample_state not in [state.name for state in SampleProcessingStatesEnums]:
+            raise ValueError(f"Unknown sample processing state: {sample_state}")
 
     def _validate_attributes(self, attribute_tags: List[str], relationship: str, tag: str) -> None:
         """Validates that the given attributes exist and links them to the procedure with the given relationship."""
@@ -118,6 +130,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
                output_attribute_tags: List[str] = None,
                success_submission_state: str = None,
                required_submission_state: str = None,
+               success_sample_state: str = None,
+               required_sample_state: str = None,
                pubmed_ids: List[str] = None,
                min_output_wells_per_sample: int = 1,
                max_output_wells_per_sample: int = None) -> str:
@@ -129,6 +143,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
         plate_constraints = plate_constraints or {}
         self._validate_success_submission_state(success_submission_state)
         self._validate_success_submission_state(required_submission_state)
+        self._validate_sample_processing_state(success_sample_state)
+        self._validate_sample_processing_state(required_sample_state)
         self._validate_plate_constraint_texts(plate_constraints)
         self._validate_sample_multiplicity(min_output_wells_per_sample, max_output_wells_per_sample)
         tag = create_hierarchical_hash([title, description, sorted(condition_application_tags), "1"])
@@ -156,6 +172,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "output_plate_type": plate_constraints.get("output_plate_type"),
             "success_submission_state": success_submission_state,
             "required_submission_state": required_submission_state,
+            "success_sample_state": success_sample_state,
+            "required_sample_state": required_sample_state,
             "pubmed_ids": list(pubmed_ids or []),
             "min_output_wells_per_sample": min_output_wells_per_sample if min_output_wells_per_sample is not None else 1,
             "max_output_wells_per_sample": max_output_wells_per_sample,
@@ -204,6 +222,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "output_attribute_tags: [tag IN output_attribute_tags WHERE tag IS NOT NULL], "
             "success_submission_state: m.success_submission_state, "
             "required_submission_state: m.required_submission_state, "
+            "success_sample_state: m.success_sample_state, "
+            "required_sample_state: m.required_sample_state, "
             "pubmed_ids: coalesce(m.pubmed_ids, []), "
             "min_output_wells_per_sample: coalesce(m.min_output_wells_per_sample, 1), "
             "max_output_wells_per_sample: m.max_output_wells_per_sample} as procedure"
@@ -319,7 +339,9 @@ class Neo4JModularProcedures(ModularProceduresABC):
                input_attribute_tags: List[str] = None,
                output_attribute_tags: List[str] = None,
                success_submission_state: str = None,
-               required_submission_state: str = None) -> bool:
+               required_submission_state: str = None,
+               success_sample_state: str = None,
+               required_sample_state: str = None) -> bool:
         "Updates a draft modular procedure. Published procedures are immutable."
         if not self.exists(tag=tag):
             raise ValueError("Modular procedure not found.")
@@ -330,6 +352,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
         plate_constraints = plate_constraints or {}
         self._validate_success_submission_state(success_submission_state)
         self._validate_success_submission_state(required_submission_state)
+        self._validate_sample_processing_state(success_sample_state)
+        self._validate_sample_processing_state(required_sample_state)
         self._validate_plate_constraint_texts(plate_constraints)
 
         query = (
@@ -344,6 +368,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "m.output_plate_format = $output_plate_format, m.output_plate_type = $output_plate_type, "
             "m.success_submission_state = $success_submission_state, "
             "m.required_submission_state = $required_submission_state, "
+            "m.success_sample_state = $success_sample_state, "
+            "m.required_sample_state = $required_sample_state, "
             "m.pubmed_ids = $pubmed_ids, "
             "m.min_output_wells_per_sample = $min_output_wells_per_sample, "
             "m.max_output_wells_per_sample = $max_output_wells_per_sample "
@@ -357,6 +383,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "output_plate_type": plate_constraints.get("output_plate_type"),
             "success_submission_state": success_submission_state,
             "required_submission_state": required_submission_state,
+            "success_sample_state": success_sample_state,
+            "required_sample_state": required_sample_state,
             "pubmed_ids": list(pubmed_ids or []),
             "min_output_wells_per_sample": min_output_wells_per_sample if min_output_wells_per_sample is not None else 1,
             "max_output_wells_per_sample": max_output_wells_per_sample,
@@ -400,6 +428,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             output_attribute_tags=procedure.output_attribute_tags,
             success_submission_state=procedure.success_submission_state,
             required_submission_state=procedure.required_submission_state,
+            success_sample_state=procedure.success_sample_state,
+            required_sample_state=procedure.required_sample_state,
             pubmed_ids=procedure.pubmed_ids,
             min_output_wells_per_sample=procedure.min_output_wells_per_sample,
             max_output_wells_per_sample=procedure.max_output_wells_per_sample)
@@ -865,6 +895,28 @@ class Neo4JModularProcedures(ModularProceduresABC):
         if len(missing_samples) > 0:
             raise ValueError(f"Samples not found: {', '.join(missing_samples)}")
 
+        # the procedure may restrict its executions to samples in a given processing state (e.g. LYSED)
+        if procedure.required_sample_state is not None:
+            from config.enums.sample_states import SampleProcessingStatesEnums
+            required_sample_state_tag = int(SampleProcessingStatesEnums[procedure.required_sample_state])
+            wrong_state_samples = self._driver.execute_query(
+                "UNWIND $sample_tags as sample_tag "
+                "MATCH (sample:Sample {tag : sample_tag}) "
+                "CALL (sample) { "
+                "    MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+                "    RETURN state.tag AS state_tag ORDER BY r.created_at DESC LIMIT 1 "
+                "} "
+                "WITH sample, sample_tag, state_tag "
+                "WHERE state_tag IS NULL OR state_tag <> $required_sample_state_tag "
+                "RETURN sample.tag as sample_tag, state_tag",
+                routing_="r", sample_tags=all_sample_tags, required_sample_state_tag=required_sample_state_tag,
+                result_transformer_=Result.data)
+            if len(wrong_state_samples) > 0:
+                raise ValueError("Samples not in the processing state required by the procedure "
+                                 f"({procedure.required_sample_state}): "
+                                 + ", ".join(f"{row['sample_tag']} (state {row['state_tag']})"
+                                              for row in wrong_state_samples))
+
         # the procedure may restrict its executions to submissions in a given state (e.g. SUBMITTED)
         if procedure.required_submission_state is not None:
             from config.enums.states import SubmissionStatesEnums
@@ -1288,6 +1340,27 @@ class Neo4JModularProcedures(ModularProceduresABC):
                 "SET r.created_at = timestamp(), r.user_tag = $user_tag ",
                 routing_="w", submission_tags=submission_tags,
                 new_state=new_state.value, user_tag=user_tag)
+        if procedure.success_sample_state is not None:
+            from config.enums.sample_states import SampleProcessingStatesEnums
+            new_sample_state = SampleProcessingStatesEnums[procedure.success_sample_state]
+            execution_sample_tags = self._driver.execute_query(
+                "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
+                "(w:ExecutionWell {execution_tag : $execution_tag, side : 'INPUT'}) "
+                "MATCH (s:Sample)-[:IN_WELL]->(w) "
+                "RETURN collect(DISTINCT s.tag) as sample_tags",
+                routing_="r", execution_tag=execution_tag, result_transformer_=Result.value)
+            sample_tags = execution_sample_tags[0] if len(execution_sample_tags) > 0 else []
+            if len(sample_tags) > 0:
+                self._driver.execute_query(
+                    "UNWIND $sample_tags as sample_tag "
+                    "MATCH (sample:Sample {tag : sample_tag}) "
+                    "MERGE (state:SampleProcessingState {tag : $new_sample_state}) "
+                    "ON CREATE SET state.text = $new_sample_state_text, state.created_at = timestamp() "
+                    "CREATE (sample)-[r:IN_PROCESSING_STATE]->(state) "
+                    "SET r.created_at = timestamp(), r.user_tag = $user_tag ",
+                    routing_="w", sample_tags=sample_tags,
+                    new_sample_state=int(new_sample_state), new_sample_state_text=new_sample_state.name,
+                    user_tag=user_tag)
             # like Submission.update_state: a state change can affect the submission scope of
             # every user (e.g. a success state of PUBLISHED), so the scope cache must be cleared
             invalidate_all_cached_scopes()

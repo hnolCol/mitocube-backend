@@ -21,6 +21,7 @@ from config.models.procedures import (
     PublishModularProcedureModel,
     SUBMISSION_STATE_CHOICES,
 )
+from config.enums.sample_states import SampleProcessingStatesEnums
 from services.users import get_user_from_token
 from lib.database.Database import get_db
 
@@ -171,10 +172,12 @@ class FakeModularProceduresDB:
     def insert(self, title, description, user_tag, condition_application_tags=None,
                condition_application_trees=None, protocol_tags=None, plate_constraints=None,
                input_attribute_tags=None, output_attribute_tags=None, success_submission_state=None,
-               required_submission_state=None,
+               required_submission_state=None, success_sample_state=None, required_sample_state=None,
                pubmed_ids=None, min_output_wells_per_sample=1, max_output_wells_per_sample=None):
         self._validate_sample_multiplicity(min_output_wells_per_sample, max_output_wells_per_sample)
         self._validate_submission_state(required_submission_state)
+        self._validate_sample_processing_state(success_sample_state)
+        self._validate_sample_processing_state(required_sample_state)
         condition_application_tags = list(condition_application_tags or [])
         for tree in (condition_application_trees or []):
             # simulate the condition application insert: hash-tagged, idempotent
@@ -196,6 +199,8 @@ class FakeModularProceduresDB:
             output_attribute_tags=list(output_attribute_tags or []),
             success_submission_state=success_submission_state,
             required_submission_state=required_submission_state,
+            success_sample_state=success_sample_state,
+            required_sample_state=required_sample_state,
             pubmed_ids=list(pubmed_ids or []),
             min_output_wells_per_sample=min_output_wells_per_sample if min_output_wells_per_sample is not None else 1,
             max_output_wells_per_sample=max_output_wells_per_sample)
@@ -219,10 +224,17 @@ class FakeModularProceduresDB:
                 or max_output_wells_per_sample < min_output_wells_per_sample):
             raise ValueError("max_output_wells_per_sample must be an integer >= min_output_wells_per_sample or None.")
 
+    @staticmethod
+    def _validate_sample_processing_state(sample_state):
+        if sample_state is None:
+            return
+        if sample_state not in [state.name for state in SampleProcessingStatesEnums]:
+            raise ValueError(f"Unknown sample processing state: {sample_state}")
+
     def update(self, tag, title, description, user_tag, condition_application_tags=None,
                condition_application_trees=None, protocol_tags=None, plate_constraints=None,
                input_attribute_tags=None, output_attribute_tags=None, success_submission_state=None,
-               required_submission_state=None,
+               required_submission_state=None, success_sample_state=None, required_sample_state=None,
                pubmed_ids=None, min_output_wells_per_sample=1, max_output_wells_per_sample=None):
         if tag not in self.procedures:
             raise ValueError("Modular procedure not found.")
@@ -233,8 +245,12 @@ class FakeModularProceduresDB:
         self.procedures[tag].description = description
         self.procedures[tag].pubmed_ids = list(pubmed_ids or [])
         self._validate_submission_state(required_submission_state)
+        self._validate_sample_processing_state(success_sample_state)
+        self._validate_sample_processing_state(required_sample_state)
         self.procedures[tag].success_submission_state = success_submission_state
         self.procedures[tag].required_submission_state = required_submission_state
+        self.procedures[tag].success_sample_state = success_sample_state
+        self.procedures[tag].required_sample_state = required_sample_state
         self.procedures[tag].min_output_wells_per_sample = min_output_wells_per_sample if min_output_wells_per_sample is not None else 1
         self.procedures[tag].max_output_wells_per_sample = max_output_wells_per_sample
         return True
