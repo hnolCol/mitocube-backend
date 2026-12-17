@@ -896,11 +896,11 @@ class Neo4JAnnotations(AnnotationsABC):
         if where_clauses:
             query += "WHERE " + " AND ".join(where_clauses) + " "
         if group_by_group:
-            query += "RETURN DISTINCT ag.tag, a.tag "
+            query += "RETURN DISTINCT ag.tag, a.tag ORDER BY ag.tag, a.tag "
         else:
-            query += "RETURN DISTINCT a.tag "
+            query += "RETURN DISTINCT a.tag ORDER BY a.tag "
         
-        if limit is not None:
+        if limit is not None and not group_by_group:
             query += "LIMIT $limit"
         
         r = self._driver.execute_query( query,
@@ -918,7 +918,10 @@ class Neo4JAnnotations(AnnotationsABC):
                 if group_tag not in grouped:
                     grouped[group_tag] = []
                 grouped[group_tag].append(annotation_tag)
-            return [ {"group_tag": k, "annotation_tags": i} for k,i in grouped.items()]
+            results = [ {"group_tag": k, "annotation_tags": i} for k,i in grouped.items()]
+            if limit is not None:
+                return results[:limit]
+            return results
         return r
 
     def count_proteins(self, tag: str) -> int:
