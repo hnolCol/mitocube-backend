@@ -95,7 +95,7 @@ def get_precursor_abundance_by_tag(precursor_tag : str, submission_tags : str = 
         If the precursor with the given tag does not exist.
     """
     if not db.precursors.exists(tag = precursor_tag): raise HTTPException(status_code=404, detail="Precursor not found.")
-    return db.precursors.get_abundance(tag = precursor_tag, submission_tags = APIParamString(submission_tags).param)
+    df = db.precursors.get_abundance(tag=precursor_tag, submission_tags=APIParamString(param=submission_tags).param)
 
 
 @router.get("/{precursor_tag}/is_quantified", summary="Checks if a precursor is quantified.")

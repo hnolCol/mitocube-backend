@@ -363,8 +363,7 @@ class Neo4JFeatures(FeaturesABC):
         """
         
         cypher_query = (
-            "MATCH (p:Protein) "
-            "WHERE p.tag in $tags "
+            "MATCH (p:Protein) WHERE p.tag in $tags "
             "MATCH (p)-[:HAS_SEQUENCE]-(s:Sequence) "
             "RETURN p.tag as feature_tag, s.content as sequence"
         ) 
