@@ -163,6 +163,13 @@ def get_ptm_site_by_tag(ptm_site_tag : str, user : UserModel = Depends(get_user_
     return db.ptm_sites.get(tag = ptm_site_tag)
 
 
+@router.get("/{ptm_site_tag}/precursors/count", summary="Returns the number of distinct precursors supporting the PTM site.")
+def get_ptm_site_precursor_count(ptm_site_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> int:
+    if not db.ptm_sites.exists(tag = ptm_site_tag):
+        raise HTTPException(status_code=404, detail=f"PTM site with tag {ptm_site_tag} not found.")
+    return db.ptm_sites.get_precursor_count(tag = ptm_site_tag)
+
+
 @router.get("/{ptm_site_tag}/abundance", summary="Retrieves the abundance of a PTM site by its tag.")
 def get_ptm_site_abundance_by_tag(ptm_site_tag : str, submission_tags : str = None, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
     """

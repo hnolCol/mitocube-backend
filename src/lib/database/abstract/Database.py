@@ -421,7 +421,7 @@ class DatabaseABC(ABC):
                       annotation_tag : str = None, 
                       sample_tags : List[str] = None,
                       use_sample_tags: bool = False, 
-                      level : Literal["protein","precursor"] = "protein") -> pd.DataFrame:
+                      level : Literal["protein","precursor","ptm_site"] = "protein") -> pd.DataFrame:
         """Returns the quantitative matrix containing the 
         features as tags (index) an the quant values in wide format
         columns indicate sample indices and rows features. Values in

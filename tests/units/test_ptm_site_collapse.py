@@ -1,0 +1,114 @@
+import pytest
+import pandas as pd
+
+from config.models.ptms import PTMSiteInsertModel, build_multi_site_feature_tag
+from lib.database.neo4j.PTMSites import Neo4JPTMSites
+
+
+class FakeDriver:
+    """Returns canned query results in call order (Result.data style list of dicts)."""
+
+    def __init__(self, results):
+        self.results = list(results)
+        self.queries = []
+
+    def execute_query(self, query, routing_="r", result_transformer_=None, **params):
+        self.queries.append(query)
+        return self.results.pop(0)
+
+
+def _make_ptm_sites(single_records, multi_records):
+    driver = FakeDriver(results=[single_records, multi_records])
+    return Neo4JPTMSites(driver=driver, samples=None), driver
+
+
+def test_build_multi_site_feature_tag_sorted_positions():
+    assert build_multi_site_feature_tag("P12345", [489, 473], "PHOSPHO") == "P12345_473+489_PHOSPHO"
+
+
+def test_collapse_single_site_sum_and_mean():
+    single = [
+        {"feature_tag": "P1_S10_PHOSPHO", "protein_group_tag": "pg1", "modification": "PHOSPHO",
+         "sample_tag": "s1", "sample_index": 1, "value": 10.0, "precursor_tag": "AAA.2_S5:21"},
+        {"feature_tag": "P1_S10_PHOSPHO", "protein_group_tag": "pg1", "modification": "PHOSPHO",
+         "sample_tag": "s1", "sample_index": 1, "value": 20.0, "precursor_tag": "BBB.2_S5:21"},
+        {"feature_tag": "P1_S10_PHOSPHO", "protein_group_tag": "pg1", "modification": "PHOSPHO",
+         "sample_tag": "s2", "sample_index": 2, "value": 6.0, "precursor_tag": "AAA.2_S5:21"},
+    ]
+    ptm_sites, driver = _make_ptm_sites(single, [])
+
+    frame, metadata = ptm_sites.collapse("sub1", aggregation="sum")
+    values = {(row["feature_tag"], row["sample_tag"]): row["value"] for row in frame.to_dict(orient="records")}
+    assert values[("P1_S10_PHOSPHO", "s1")] == 30.0
+    assert values[("P1_S10_PHOSPHO", "s2")] == 6.0
+    site_meta = next(m for m in metadata if m["kind"] == "site")
+    assert site_meta["precursor_count"] == 2
+    assert site_meta["maps_to"] == ["P1_S10_PHOSPHO"]
+    # no entry for s3: missing values are non-existence, no NaN written
+    assert ("P1_S10_PHOSPHO", "s3") not in values
+
+    ptm_sites, _ = _make_ptm_sites(single, [])
+    frame, _ = ptm_sites.collapse("sub1", aggregation="mean")
+    values = {(row["feature_tag"], row["sample_tag"]): row["value"] for row in frame.to_dict(orient="records")}
+    assert values[("P1_S10_PHOSPHO", "s1")] == 15.0
+
+
+def test_collapse_multi_site_feature():
+    multi = [
+        {"precursor_tag": "CCC.2_S4:21_T8:21", "modification": "phospho",
+         "sites": [
+             {"tag": "P1_S473_PHOSPHO", "position": 473, "protein_tag": "P1", "protein_group_tag": "pg1", "modification": "PHOSPHO"},
+             {"tag": "P1_S489_PHOSPHO", "position": 489, "protein_tag": "P1", "protein_group_tag": "pg1", "modification": "PHOSPHO"},
+         ],
+         "sample_tag": "s1", "sample_index": 1, "value": 12.0},
+    ]
+    ptm_sites, driver = _make_ptm_sites([], multi)
+
+    frame, metadata = ptm_sites.collapse("sub1")
+    multi_meta = next(m for m in metadata if m["kind"] == "multi_site")
+    assert multi_meta["feature_tag"] == "P1_473+489_PHOSPHO"
+    assert multi_meta["maps_to"] == ["P1_S473_PHOSPHO", "P1_S489_PHOSPHO"]
+    assert multi_meta["precursor_count"] == 1
+    assert not any(m["kind"] == "site" for m in metadata), "multi-site precursors must not contribute to single sites"
+    assert "MERGE" not in "".join(driver.queries), "collapse must be read-only"
+
+
+def test_collapse_empty():
+    ptm_sites, _ = _make_ptm_sites([], [])
+    frame, metadata = ptm_sites.collapse("sub1")
+    assert frame.empty and metadata == []
+
+
+def test_collapse_rejects_unknown_aggregation():
+    ptm_sites, _ = _make_ptm_sites([], [])
+    with pytest.raises(ValueError, match="sum|mean"):
+        ptm_sites.collapse("sub1", aggregation="median")
+
+
+def test_ptm_site_insert_model_still_valid_without_unimod():
+    site = PTMSiteInsertModel(
+        protein_group_tag="pg1", protein_tag="P1", position=10,
+        modification="PHOSPHO", residue="S", precursor_tags=["AAA.2"],
+    )
+    assert site.unimod_id is None
+    assert site.tag == "P1_10_PHOSPHO"
+
+
+def test_unmodified_precursor_paths_unaffected():
+    """Regression: the PTM site collapse must not interfere with unmodified precursors -
+    insert models validate without modifications and quantification rows work unchanged."""
+    from config.models.precursors import PrecursorInsertModel
+    from config.models.submissions.quantifications import PrecursorQuantificationModel
+
+    precursor = PrecursorInsertModel(tag="PEPTIDEK.2", sequence="PEPTIDEK", charge=2, protein_group_tags=["pg1"])
+    assert precursor.modifications == []
+    assert precursor.tag == "PEPTIDEK.2"
+
+    quantification = PrecursorQuantificationModel(tag="PEPTIDEK.2", sample_tag="s1", value=22.0)
+    assert quantification.modifications == []
+    assert quantification.tag == "PEPTIDEK.2"
+
+    ptm_sites, driver = _make_ptm_sites([], [])
+    frame, metadata = ptm_sites.collapse("sub1")
+    assert frame.empty
+    assert metadata == []

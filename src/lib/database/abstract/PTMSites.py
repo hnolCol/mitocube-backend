@@ -2,6 +2,7 @@ from __future__ import annotations
 from abc import abstractmethod, ABC
 from typing import List, Dict, Optional
 import pandas as pd
+import pandas as pd
 from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel
 
 
@@ -85,4 +86,34 @@ class PTMSitesABC(ABC):
         Inserts quantification data for PTM sites. The DataFrame requires the columns
         'tag' (PTM site tag) and 'value'. Optional columns are 'score' and
         'site_localization'. Sites that do not exist are skipped.
+        """
+
+    @abstractmethod
+    def get_precursor_count(self, tag : str) -> int:
+        """
+        Returns the number of distinct precursors supporting the PTM site ([:SUPPORTED_BY]).
+        """
+
+    @abstractmethod
+    def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True) -> tuple:
+        """
+        Collapses the modified precursor quantifications of a submission to site level features.
+
+        Single sites are quantified from their uniquely assignable supporting precursors: a
+        precursor contributes to a site iff it carries the site's modification (via [:CARRIES])
+        at exactly one position. Precursors carrying the modification at multiple positions do
+        not contribute to a single site; instead they form their own multi-site feature
+        (e.g. P12345_S473+S489_PHOSPHO) which maps to each of its constituent sites. A site
+        has a value for a sample iff at least one supporting precursor is quantified in it
+        (no NaN is written; missing values are the non-existence of the [:QUANTIFIED] link).
+
+        Multiple supporting precursors are aggregated by sum (default) or mean.
+
+        Returns
+        -------
+        tuple
+            (pd.DataFrame, List[dict]) : the long-format DataFrame with the columns
+            'feature_tag', 'sample_tag', 'sample_index' and 'value', and the feature metadata
+            (feature_tag, kind ('site' or 'multi_site'), maps_to, protein_group_tag,
+            precursor_count, modification).
         """

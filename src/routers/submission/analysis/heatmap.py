@@ -1,4 +1,5 @@
 
+from typing import Literal
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
@@ -24,10 +25,12 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
 )
 
 @router.get("/{submission_tag}/heatmap")
-def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag : str = None, fdr : float = 0.001, n_clusters : int = 8, sample_tags : str = None, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
+def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag : str = None, fdr : float = 0.001, n_clusters : int = 8, sample_tags : str = None, level : Literal["protein","ptm_site"] = "protein", user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
 
-    if not db.submissions.quantification_exists(tag = submission_tag, type = "proteins"): raise HTTPException(status_code=404, detail="No quantification data found for this submission.")
+    if level == "ptm_site":
+        if db.ptm_sites.count(submission_tag = submission_tag) == 0: raise HTTPException(status_code=404, detail="No PTM site quantification found for this submission.")
+    elif not db.submissions.quantification_exists(tag = submission_tag, type = "proteins"): raise HTTPException(status_code=404, detail="No quantification data found for this submission.")
     
     condition_applications = db.samples.get_condition_applications_by_sample_for_submission(submission_tag=submission_tag, sort_ca_tags=True, return_sample_index=False)  # already excludes excluded samples
     if db.submissions.has_genotypes(tag = submission_tag):
@@ -55,7 +58,7 @@ def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag
         .drop(columns='_grp')
     )
     sample_tags = condition_applications.index.tolist()
-    data_table = db.get_datatable(tag = submission_tag, annotation_tag = annotation_tag, sample_tags = sample_tags, use_sample_tags=True)
+    data_table = db.get_datatable(tag = submission_tag, annotation_tag = annotation_tag, sample_tags = sample_tags, use_sample_tags=True, level = level)
     data_table = data_table.loc[:,condition_applications.index]
     #print("data_table shape:", data_table.shape, "condition_applications shape:", condition_applications.shape, "reached")
     try:

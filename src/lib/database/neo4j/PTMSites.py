@@ -4,7 +4,7 @@ from neo4j import Driver, Result
 import pandas as pd
 from lib.database.abstract.PTMSites import PTMSitesABC
 from lib.database.abstract.Samples import SamplesABC
-from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel
+from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel, build_multi_site_feature_tag
 
 
 class Neo4JPTMSites(PTMSitesABC):
@@ -84,11 +84,13 @@ class Neo4JPTMSites(PTMSitesABC):
         query = (
             "MATCH (ptm:PTMSite {tag : $tag})-[:OF_PROTEIN_GROUP]->(pg:ProteinGroup) "
             "OPTIONAL MATCH (ptm)-[:SUPPORTED_BY]->(pre:Precursor) "
-            "WITH ptm, pg, collect(pre.tag) as precursor_tags "
+            "OPTIONAL MATCH (ptm)-[:OF_MODIFICATION]->(m:Modification:Trait) "
+            "WITH ptm, pg, collect(DISTINCT pre.tag) as precursor_tags, m.unimod_id as unimod_id "
             "RETURN ptm.tag as tag, pg.tag as protein_group_tag, ptm.protein_tag as protein_tag, "
             "ptm.position as position, ptm.modification as modification, ptm.residue as residue, "
             "ptm.sequence_window as sequence_window, "
             "precursor_tags, "
+            "unimod_id, "
             "EXISTS {(ptm)<-[:QUANTIFIED]-(:Sample)} as quantified "
         )
         r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.data, tag = tag)
@@ -96,7 +98,19 @@ class Neo4JPTMSites(PTMSitesABC):
             raise ValueError(f"PTM site with tag {tag} not found.")
         data = dict(r[0])
         data["precursor_tags"] = data.pop("precursor_tags", [])
+        data["precursor_count"] = len(data["precursor_tags"])
         return PTMSiteResponseModel(**data)
+
+    def get_precursor_count(self, tag : str) -> int:
+        """Returns the number of distinct precursors supporting the PTM site ([:SUPPORTED_BY])."""
+        query = (
+            "MATCH (ptm:PTMSite {tag : $tag})-[:SUPPORTED_BY]->(pre:Precursor) "
+            "RETURN count(DISTINCT pre)"
+        )
+        r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value, tag = tag)
+        if not isinstance(r, list) or len(r) == 0:
+            return 0
+        return int(r[0])
 
 
     def insert(self, ptm_site : PTMSiteInsertModel) -> bool:
@@ -119,9 +133,19 @@ class Neo4JPTMSites(PTMSitesABC):
             "MATCH (pre:Precursor {tag : precursor_tag}) "
             "MERGE (ptm)-[r_sup:SUPPORTED_BY]->(pre) "
             "SET r_sup.created_at = timestamp() "
+            "WITH DISTINCT ptm "
+            "CALL (ptm) { "
+            "    OPTIONAL MATCH (m:Modification:Trait) WHERE m.unimod_id = $unimod_id "
+            "    FOREACH (_ IN CASE WHEN $unimod_id IS NOT NULL AND m IS NOT NULL THEN [1] ELSE [] END | "
+            "        MERGE (ptm)-[r_of:OF_MODIFICATION]->(m) "
+            "        SET r_of.created_at = timestamp()) "
+            "    RETURN count(ptm) AS _c "
+            "} "
+            "RETURN ptm.tag "
         )
         self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
-                                   props = props, precursor_tags = ptm_site.precursor_tags)
+                                   props = props, precursor_tags = ptm_site.precursor_tags,
+                                   unimod_id = ptm_site.unimod_id)
         return True 
 
 
@@ -163,6 +187,11 @@ class Neo4JPTMSites(PTMSitesABC):
             MATCH (pre:Precursor {{tag: precursor_tag}})
             MERGE (ptm)-[r_sup:SUPPORTED_BY]->(pre)
             SET r_sup.created_at = timestamp()
+            WITH DISTINCT ptm, site
+            OPTIONAL MATCH (m:Modification:Trait) WHERE m.unimod_id = site.unimod_id
+            FOREACH (_ IN CASE WHEN site.unimod_id IS NOT NULL AND m IS NOT NULL THEN [1] ELSE [] END |
+                MERGE (ptm)-[r_of:OF_MODIFICATION]->(m)
+                SET r_of.created_at = timestamp())
             RETURN count(ptm) AS created
         }} IN TRANSACTIONS OF {transaction_batch_size} ROWS
         RETURN sum(created) AS total
@@ -229,3 +258,129 @@ class Neo4JPTMSites(PTMSitesABC):
                                        routing_="w",
                                        result_transformer_=Result.value)
         return r[0] if len(r) > 0 else 0
+
+
+    def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True) -> tuple:
+        """Collapses the modified precursor quantifications of a submission to site level features.
+
+        Single sites are quantified from their uniquely assignable supporting precursors: a
+        precursor contributes to a site iff it carries the site's modification (via [:CARRIES])
+        at exactly one position. Precursors carrying the modification at multiple positions do
+        not contribute to a single site; instead they form their own multi-site feature
+        (e.g. P12345_S473+S489_PHOSPHO) which maps to each of its constituent sites. A site
+        has a value for a sample iff at least one supporting precursor is quantified in it
+        (no NaN is written; missing values are the non-existence of the [:QUANTIFIED] link).
+
+        Multiple supporting precursors are aggregated by sum (default) or mean.
+
+        Returns (long-format DataFrame with 'feature_tag', 'sample_tag', 'sample_index',
+        'value', 'protein_group_tag' and 'modification', feature metadata list)."""
+        if aggregation not in ("sum", "mean"):
+            raise ValueError(f"Unknown aggregation '{aggregation}'. Use 'sum' or 'mean'.")
+
+        single_site_query = (
+            "MATCH (sub:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample)-[q:QUANTIFIED]->(pre:Precursor) "
+            "WHERE $sample_tags IS NULL OR sample.tag IN $sample_tags "
+            "MATCH (ptm:PTMSite)-[:SUPPORTED_BY]->(pre), (ptm)-[:OF_MODIFICATION]->(m:Modification:Trait) "
+            "WHERE (pre)-[:CARRIES]->(m) AND count { (pre)-[:CARRIES]->(m) } = 1 "
+            "RETURN ptm.tag as feature_tag, ptm.protein_group_tag as protein_group_tag, "
+            "ptm.modification as modification, "
+            "sample.tag as sample_tag, sample.sample_index as sample_index, "
+            "q.value as value, pre.tag as precursor_tag "
+        )
+        multi_site_query = (
+            "MATCH (pre:Precursor)-[:CARRIES]->(m:Modification:Trait) "
+            "WITH pre, m, count(*) as n_carries "
+            "WHERE n_carries > 1 "
+            "MATCH (ptm:PTMSite)-[:OF_MODIFICATION]->(m) "
+            "WHERE (ptm)-[:SUPPORTED_BY]->(pre) "
+            "WITH pre, m, collect(DISTINCT {tag : ptm.tag, position : ptm.position, "
+            "protein_tag : ptm.protein_tag, protein_group_tag : ptm.protein_group_tag, "
+            "modification : ptm.modification}) as sites "
+            "WHERE size(sites) > 1 "
+            "MATCH (sub:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample)-[q:QUANTIFIED]->(pre) "
+            "WHERE $sample_tags IS NULL OR sample.tag IN $sample_tags "
+            "RETURN pre.tag as precursor_tag, m.value as modification, sites, "
+            "sample.tag as sample_tag, sample.sample_index as sample_index, q.value as value "
+        )
+
+        single_records = self._driver.execute_query(
+            single_site_query,
+            routing_="r",
+            submission_tag=submission_tag,
+            sample_tags=sample_tags,
+            result_transformer_=Result.data,
+        )
+        multi_records = self._driver.execute_query(
+            multi_site_query,
+            routing_="r",
+            submission_tag=submission_tag,
+            sample_tags=sample_tags,
+            result_transformer_=Result.data,
+        )
+
+        rows = []
+        feature_metadata = {}
+
+        for record in single_records:
+            rows.append({
+                "feature_tag": record["feature_tag"],
+                "sample_tag": record["sample_tag"],
+                "sample_index": record["sample_index"],
+                "value": record["value"],
+            })
+            metadata = feature_metadata.setdefault(record["feature_tag"], {
+                "feature_tag": record["feature_tag"],
+                "kind": "site",
+                "maps_to": [record["feature_tag"]],
+                "protein_group_tag": record["protein_group_tag"],
+                "modification": record["modification"],
+                "precursors": set(),
+            })
+            metadata["precursors"].add(record["precursor_tag"])
+
+        multi_site_groups = {}
+        for record in multi_records:
+            sites = sorted(record["sites"], key=lambda site: site["position"])
+            protein_tag = sites[0]["protein_tag"]
+            feature_tag = build_multi_site_feature_tag(
+                protein_tag=protein_tag,
+                positions=[site["position"] for site in sites],
+                modification=sites[0]["modification"],
+            )
+            multi_site_groups.setdefault(feature_tag, {
+                "feature_tag": feature_tag,
+                "kind": "multi_site",
+                "maps_to": [site["tag"] for site in sites],
+                "protein_group_tag": sites[0]["protein_group_tag"],
+                "modification": record["modification"],
+                "precursors": set(),
+            })
+            multi_site_groups[feature_tag]["precursors"].add(record["precursor_tag"])
+            rows.append({
+                "feature_tag": feature_tag,
+                "sample_tag": record["sample_tag"],
+                "sample_index": record["sample_index"],
+                "value": record["value"],
+            })
+
+        feature_metadata.update(multi_site_groups)
+
+        if len(rows) == 0:
+            return pd.DataFrame(columns=["feature_tag", "sample_tag", "sample_index", "value"]), []
+
+        frame = pd.DataFrame(rows)
+        aggregated = frame.groupby(["feature_tag", "sample_tag", "sample_index"], as_index=False)["value"].agg(aggregation)
+
+        metadata = [
+            {
+                "feature_tag": feature["feature_tag"],
+                "kind": feature["kind"],
+                "maps_to": feature["maps_to"],
+                "protein_group_tag": feature["protein_group_tag"],
+                "modification": feature["modification"],
+                "precursor_count": len(feature["precursors"]),
+            }
+            for feature in feature_metadata.values()
+        ]
+        return aggregated, metadata

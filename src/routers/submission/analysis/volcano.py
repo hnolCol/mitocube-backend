@@ -1,4 +1,5 @@
 
+from typing import Literal
 from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, Query
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
@@ -21,8 +22,8 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
     )
 
 
-def handle_pairwise(submission_tag: str, annotation_tag: str, sample_tags: list, sample_tags_left: list, sample_tags_right: list, suffix: str, equal_variance: bool, fdr: float, db : DatabaseABC):
-    dt = db.get_datatable(tag = submission_tag, annotation_tag= annotation_tag, sample_tags=sample_tags, use_sample_tags=True)
+def handle_pairwise(submission_tag: str, annotation_tag: str, sample_tags: list, sample_tags_left: list, sample_tags_right: list, suffix: str, equal_variance: bool, fdr: float, db : DatabaseABC, level : Literal["protein","ptm_site"] = "protein"):
+    dt = db.get_datatable(tag = submission_tag, annotation_tag= annotation_tag, sample_tags=sample_tags, use_sample_tags=True, level=level)
     if dt.empty:
         raise HTTPException(status_code=404, detail="No data found for the given submission and annotation tag. Ensure that the annotation tag is correct and that there is data available. Double check the ca_tags please.") 
     if sample_tags_left.size < 2 or sample_tags_right.size < 2:
@@ -60,6 +61,7 @@ def get_dataset_volcano(submission_tag : str,
                         annotation_tag : str = None, 
                         equal_variance : bool = True,
                         fdr : float = 0.05,
+                        level : Literal["protein","ptm_site"] = "protein",
                         user : UserModel = Depends(get_user_from_token),
                         db : DatabaseABC = Depends(get_db)
                   ):
@@ -87,7 +89,10 @@ def get_dataset_volcano(submission_tag : str,
     
     
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
-    data_exist = db.submissions.quantification_exists(tag = submission_tag, type = "protein_groups")
+    if level == "ptm_site":
+        data_exist = db.ptm_sites.count(submission_tag = submission_tag) > 0
+    else:
+        data_exist = db.submissions.quantification_exists(tag = submission_tag, type = "protein_groups")
     if not data_exist:  return no_data_found_http_exception
         
     if ca_tag_left == ca_tag_right:
@@ -97,7 +102,7 @@ def get_dataset_volcano(submission_tag : str,
     # check if sample tags not empty 
 
 
-    stats = handle_pairwise(submission_tag=submission_tag, annotation_tag=annotation_tag, sample_tags=sample_tags, sample_tags_left=sample_tags_left, sample_tags_right=sample_tags_right, suffix=suffix, equal_variance=equal_variance, fdr=fdr, db = db)
+    stats = handle_pairwise(submission_tag=submission_tag, annotation_tag=annotation_tag, sample_tags=sample_tags, sample_tags_left=sample_tags_left, sample_tags_right=sample_tags_right, suffix=suffix, equal_variance=equal_variance, fdr=fdr, db = db, level = level)
     
     return {"stats" : stats.to_dict(orient="records"), 
             "suffix" : suffix, 

@@ -17,6 +17,7 @@ class PTMSiteBaseModel(BaseModel):
     protein_tag : Optional[str] = None
     position : int
     modification : str
+    unimod_id : Optional[int] = None # links the site to its Modification entity (:Modification:Trait); when given, the site is connected via [:OF_MODIFICATION] and becomes available to the precursor-based site collapse
     residue : Optional[str] = None
     sequence_window : Optional[str] = None #the sequence window around the modification, e.g. the flanking residues; although derivable from the protein sequence it is stored since it is what the search engine localized against
     precursor_tags : List[str] = []
@@ -57,3 +58,17 @@ class PTMSiteResponseModel(PTMSiteBaseModel):
     Model for returning a PTM site.
     """
     quantified : bool = False
+    unimod_id : Optional[int] = None
+    precursor_count : int = 0 # number of distinct supporting precursors ([:SUPPORTED_BY])
+    precursor_tags : List[str] = []
+
+
+def build_multi_site_feature_tag(protein_tag : str, positions : List[int], modification : str) -> str:
+    """
+    Builds the tag of a multi-site feature from its constituent sites, e.g.
+    P12345_S473+S489_PHOSPHO. The feature is the quantitative home of the precursors that
+    carry the modification at multiple positions of the same protein at once (e.g. a doubly
+    phosphorylated precursor); it maps to each of its constituent sites.
+    """
+    joined_positions = "+".join(str(position) for position in sorted(positions))
+    return f"{protein_tag}_{joined_positions}_{modification}"
