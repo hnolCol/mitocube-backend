@@ -16,8 +16,23 @@ class Neo4JModifications(ModificationsABC):
     def __init__(self, driver: Driver) -> None:
         self._driver = driver
 
+    def _check_unimod_id_unique(self, trait_tag: str, unimod_id: int) -> None:
+        """Raises ValueError if another Modification already uses the UniMod id. The UniMod id is the
+        join key precursors reference modifications by, so it must be unique among Modification nodes."""
+        r = self._driver.execute_query(
+            "MATCH (t:Modification:Trait) WHERE t.unimod_id = $unimod_id AND t.tag <> $trait_tag RETURN t.tag LIMIT 1",
+            routing_="r",
+            unimod_id=unimod_id,
+            trait_tag=trait_tag,
+            result_transformer_=Result.value,
+        )
+        if len(r) > 0:
+            raise ValueError(f"The UniMod id {unimod_id} is already used by the modification {r[0]}. UniMod ids must be unique.")
+
     def insert(self, modification: ModificationInsertModel) -> bool:
-        """Inserts a modification trait. Raises ValueError if the parent attribute does not exist."""
+        """Inserts a modification trait. Raises ValueError if the parent attribute does not exist
+        or the UniMod id is already used by another modification."""
+        self._check_unimod_id_unique(modification.tag, modification.unimod_id)
         exists = self._driver.execute_query(
             "MATCH (a:Attribute {tag: $attribute_tag}) RETURN a.tag",
             routing_="r",
@@ -120,7 +135,10 @@ class Neo4JModifications(ModificationsABC):
         return int(r[0])
 
     def update(self, trait_tag: str, modification: ModificationBaseModel) -> bool:
-        """Updates a modification's mutable properties and regenerates the lowercase search string."""
+        """Updates a modification's mutable properties and regenerates the lowercase search string.
+        Raises ValueError if the modification does not exist or the new UniMod id is already used
+        by another modification."""
+        self._check_unimod_id_unique(trait_tag, modification.unimod_id)
         query = (
             "MATCH (t:Modification:Trait {tag: $trait_tag}) "
             "SET t += $props, "
