@@ -47,6 +47,7 @@ from routers.genotypes import permissions as genotype_permissions
 from routers.genotypes import genotypes
 from routers.attributes import permissions as attribute_permissions
 from routers.attributes import attributes
+from routers.modifications import modifications
 from routers.requests import attributes as attribute_requests
 from routers.requests import depositions as deposition_requests
 from routers.instruments import instruments
@@ -148,6 +149,7 @@ router_sources = [policy_permissions,
                   attribute_requests,
                   deposition_requests,
                   instruments,
+                  modifications,
                   annotation_permissions,
                   annotations, 
                   annotation_kegg_pathways, 

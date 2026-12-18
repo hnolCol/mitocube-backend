@@ -20,6 +20,7 @@ from lib.database.abstract.Peptides import PeptidesABC
 from lib.database.abstract.Sequences import SequencesABC
 from lib.database.abstract.SampleProcessingStates import SampleProcessingStatesABC
 from lib.database.abstract.States import StatesABC
+from lib.database.abstract.Modifications import ModificationsABC
 from lib.database.abstract.Precursors import PrecursorsABC
 from lib.database.abstract.PTMSites import PTMSitesABC
 from lib.database.abstract.QC import QCABC
@@ -142,6 +143,7 @@ class DatabaseABC(ABC):
     sequences : SequencesABC = None
     sample_processing_states : SampleProcessingStatesABC = None
     states : StatesABC = None
+    modifications : ModificationsABC = None
 
     def __init__(self):
         """The abstract database class that defines

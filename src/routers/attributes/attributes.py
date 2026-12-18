@@ -63,7 +63,10 @@ def insert_attribute(attribute : AttributeInsertModel, user : UserModel = Depend
                 description=t.description,
                 priority=t.priority
             )
-            ok = db.attributes.insert_trait(trait)
+            try:
+                ok = db.attributes.insert_trait(trait)
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
     else:
         raise HTTPException(status_code=500, detail = "Failed to insert attribute. Check if the attribute is not already present before proceeding. The traits were not inserted. If the attribute was inserted, you can delete it and try again.")
     return ok
@@ -445,7 +448,10 @@ def update_trait (attribute_tag: str, trait_tag: str, updates: UpdateTraitModel,
             detail="Trait not found for this attribute.",
         )
 
-    db.attributes.update_trait(trait_tag=trait_tag, trait=updates)
+    try:
+        db.attributes.update_trait(trait_tag=trait_tag, trait=updates)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     return {"tag": trait_tag}
 
 
