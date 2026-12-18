@@ -12,7 +12,13 @@ class ModificationsABC(ABC):
 
     @abstractmethod
     def insert(self, modification: ModificationInsertModel) -> bool:
-        """Inserts a modification trait. Raises ValueError if the parent attribute does not exist."""
+        """Inserts a modification trait. Raises ValueError if the parent attribute does not exist
+        or the UniMod id is already used by another modification."""
+
+    def _utils_insert_from_file(self, file_path: str):
+        """Inserts the modifications from a seed file (JSON with the keys 'attribute_tag' and
+        'modifications'). Idempotent: existing modifications are merged, admin edits are kept."""
+        raise NotImplementedError
 
     @abstractmethod
     def get(self, trait_tag: str) -> Optional[ModificationResponseModel]:

@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from neo4j import Driver, Result
 
@@ -15,6 +15,27 @@ class Neo4JModifications(ModificationsABC):
 
     def __init__(self, driver: Driver) -> None:
         self._driver = driver
+
+    def _utils_insert_from_file(self, file_path: str) -> Dict:
+        """Inserts the modifications from a seed file (JSON with the keys 'attribute_tag' and
+        'modifications', the entries following ModificationInsertModel). Idempotent: existing
+        modifications are merged, admin edits are kept. The parent attribute must exist.
+        Returns a report dict with the counts."""
+        from services.json import read_json
+        from config.models.modifications import ModificationInsertModel
+
+        data = read_json(file_path)
+        if "attribute_tag" not in data:
+            raise ValueError("The loaded file has to have an 'attribute_tag' key.")
+        if "modifications" not in data:
+            raise ValueError("The loaded file has to have a 'modifications' key.")
+        attribute_tag = data["attribute_tag"]
+        inserted = 0
+        for entry in data["modifications"]:
+            modification = ModificationInsertModel(attribute_tag=attribute_tag, **entry)
+            self.insert(modification)
+            inserted += 1
+        return {"inserted": inserted, "attribute_tag": attribute_tag}
 
     def _check_unimod_id_unique(self, trait_tag: str, unimod_id: int) -> None:
         """Raises ValueError if another Modification already uses the UniMod id. The UniMod id is the

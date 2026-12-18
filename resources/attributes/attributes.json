@@ -2500,6 +2500,27 @@
             "instrumenttype": null
         },
         {
+            "tag": "att_peptide_modification",
+            "requires": "att_ptm_enrichment:antibody|att_ptm_enrichment:metal|att_ptm_enrichment:ionchromatography",
+            "children": null,
+            "text": "Peptide Modification",
+            "abbr": null,
+            "priority": 500,
+            "allow_input": false,
+            "group_tag": "sample_prep",
+            "min_state": 10,
+            "attribute_group": "filter|dataset|sample",
+            "mandatory_for_active": null,
+            "allow_as_filter": "filter",
+            "allow_for_user": null,
+            "allow_for_genotype": null,
+            "allow_for_qc": null,
+            "allow_for_dataset": "dataset",
+            "allow_for_measurement": "sample",
+            "instrument": null,
+            "instrumenttype": null
+        },
+        {
             "tag": "att_qc_material",
             "requires": null,
             "children": null,

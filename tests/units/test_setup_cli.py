@@ -21,6 +21,7 @@ class FakeDB:
     def __init__(self):
         self.users = FakeUsers()
         self.attributes = Recorder("attributes")
+        self.modifications = Recorder("modifications")
         self.research_groups = FakeResearchGroups()
         self.instrument_states = Recorder("instrument_states")
         self.maintenance_events = Recorder("maintenance_events")
