@@ -21,24 +21,21 @@ class Neo4JModifications(ModificationsABC):
     def seed_defaults_if_missing(self, file_path: str) -> Dict:
         """Seeds the default modifications from the seed file if no modifications exist yet, so
         existing databases are expanded automatically on startup. If the parent attribute does
-        not exist it is created, gated by the traits of att_ptm_enrichment (requires), matching
-        the attributes seed. Does nothing if any modification is already present, so admin edits
-        and deletions are respected."""
+        not exist it is created as a plain attribute (no parents and no required traits, since
+        the gating wiring is instance specific and left to the admins). Does nothing if any
+        modification is already present, so admin edits and deletions are respected."""
         if self.count() > 0:
             return {"seeded": False, "reason": "modifications_already_present"}
         from services.json import read_json
         data = read_json(file_path)
         attribute_tag = data.get("attribute_tag")
         if self._attributes is not None and not self._attributes.exists(tag=attribute_tag):
-            gating_trait_tags = self._attributes.get_trait_tags(tag="att_ptm_enrichment") or []
             self._attributes.insert(
                 tag=attribute_tag,
                 text="Peptide Modification",
                 priority=500,
                 min_state=SubmissionStatesEnums.PROCESSED,
                 group_tags=["filter", "dataset", "sample"],
-                parents=["att_ptm_enrichment"] if self._attributes.exists(tag="att_ptm_enrichment") else [],
-                required_trait_tags=gating_trait_tags,
             )
         report = self._utils_insert_from_file(file_path)
         return {"seeded": True, "report": report}

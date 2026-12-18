@@ -56,8 +56,8 @@ def test_seed_defaults_when_empty():
     assert len(attributes.inserted) == 1
     inserted_attribute = attributes.inserted[0]
     assert inserted_attribute["tag"] == "att_peptide_modification"
-    assert inserted_attribute["parents"] == ["att_ptm_enrichment"]
-    assert inserted_attribute["required_trait_tags"] == ["att_ptm_enrichment:metal"]
+    assert inserted_attribute.get("parents", []) == [], "the attribute is seeded ungated; the wiring is left to the admins"
+    assert inserted_attribute.get("required_trait_tags", []) == []
     assert len([q for q in driver.queries if "MERGE (t:Modification:Trait" in q]) == 10
 
 

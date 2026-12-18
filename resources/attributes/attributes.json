@@ -2501,7 +2501,7 @@
         },
         {
             "tag": "att_peptide_modification",
-            "requires": "att_ptm_enrichment:antibody|att_ptm_enrichment:metal|att_ptm_enrichment:ionchromatography",
+            "requires": null,
             "children": null,
             "text": "Peptide Modification",
             "abbr": null,

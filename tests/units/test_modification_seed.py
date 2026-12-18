@@ -22,17 +22,14 @@ def test_default_modifications_seed_is_valid():
         assert all(len(aa) == 1 for aa in model.amino_acids)
 
 
-def test_peptide_modification_attribute_seeded_and_gated_by_ptm_enrichment():
+def test_peptide_modification_attribute_seeded_without_gating():
     attributes = json.loads(ATTRIBUTES_FILE.read_text())["attributes"]
     by_tag = {attribute["tag"]: attribute for attribute in attributes}
     modification_attribute = by_tag["att_peptide_modification"]
-    required_traits = modification_attribute["requires"].split("|")
-    assert required_traits, "att_peptide_modification must be gated by the PTM enrichment traits"
-
-    traits = json.loads(ATTRIBUTES_FILE.read_text())["traits"]
-    trait_tags = {trait["tag"] for trait in traits}
-    for required_trait in required_traits:
-        assert required_trait in trait_tags, f"The gating trait {required_trait} must exist in the seed"
+    # the attribute is seeded ungated: att_ptm_enrichment is not guaranteed to exist and
+    # the gating wiring is instance specific and left to the admins
+    assert modification_attribute["requires"] is None
+    assert modification_attribute["children"] is None
 
     # the default modifications reference the seeded attribute
     modifications = json.loads(MODIFICATIONS_FILE.read_text())
