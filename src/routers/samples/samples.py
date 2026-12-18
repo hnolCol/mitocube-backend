@@ -38,7 +38,8 @@ def get_sample(sample_tag : str, user : UserModel = Depends(get_user_from_token)
 @router.get("/{sample_tag}/ca")
 def get_sample_condition_applications(sample_tag: str, group_by_attribute : bool = True, user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[str]|List[ConditionApplicationAttributeModel]:
     "Return the condition applications for a given sample."
-    return db.samples.get_condition_applications(tag = sample_tag, group_by_attribute=group_by_attribute)
+    res = db.samples.get_condition_applications(tag=sample_tag, group_by_attribute=group_by_attribute)
+    return res
 
 
 @router.get("/{sample_tag}/genotype")
