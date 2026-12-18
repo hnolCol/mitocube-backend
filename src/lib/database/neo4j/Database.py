@@ -126,7 +126,7 @@ class MCNeo4JDatabase(DatabaseABC):
         self.sequences = Neo4JSequences(driver = self.connection.driver)
         self.sample_processing_states = Neo4JSampleProcessingStates(driver = self.connection.driver)
         self.states = Neo4JStates(driver = self.connection.driver)
-        self.modifications = Neo4JModifications(driver = self.connection.driver)
+        self.modifications = Neo4JModifications(driver = self.connection.driver, attributes = self.attributes)
         #checks if all is correctly defined 
         self.__create_fulltext_search()
         super(MCNeo4JDatabase, self).__init__()

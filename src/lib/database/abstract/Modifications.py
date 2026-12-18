@@ -20,6 +20,13 @@ class ModificationsABC(ABC):
         'modifications'). Idempotent: existing modifications are merged, admin edits are kept."""
         raise NotImplementedError
 
+    def seed_defaults_if_missing(self, file_path: str) -> dict:
+        """Seeds the default modifications from the seed file if no modifications exist yet,
+        creating the parent attribute (gated by the att_ptm_enrichment traits) if needed, so
+        existing databases are expanded automatically on startup. Does nothing if any
+        modification is already present."""
+        raise NotImplementedError
+
     @abstractmethod
     def get(self, trait_tag: str) -> Optional[ModificationResponseModel]:
         """Returns the modification trait with the given tag or None if it does not exist."""
