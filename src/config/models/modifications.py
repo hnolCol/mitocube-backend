@@ -27,6 +27,10 @@ class ModificationBaseModel(BaseModel):
         Display priority of the trait.
     unimod_id : int
         The UniMod accession number, e.g. 21 for Phosphorylation.
+    prefix : str, optional
+        Short display prefix of the modification used in site notations, e.g. 'p' for
+        Phospho (pS473), 'o' for Oxidation (oM35), 'ac' for Acetyl (acK10). Optional;
+        when absent, site texts fall back to the full modification name.
     mass_shift : float
         Monoisotopic mass shift of the modification in dalton, e.g. 79.966331.
     amino_acids : List[str]
@@ -45,10 +49,21 @@ class ModificationBaseModel(BaseModel):
     description: Optional[str] = ""
     priority: int = 500
     unimod_id: int
+    prefix: Optional[str] = None
     mass_shift: float
     amino_acids: List[str] = []
     hidden: bool = False
     s: Optional[str] = None
+
+    @field_validator("prefix")
+    @classmethod
+    def check_prefix(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        v = str(v).strip().lower()
+        if not v or not v.isalnum():
+            raise ValueError(f"The modification prefix must be a short alphanumeric code, e.g. 'p' for Phospho, got '{v}'.")
+        return v
 
     @field_validator("s", mode="before")
     @classmethod
@@ -125,6 +140,7 @@ class ModificationInsertModel(ModificationBaseModel):
                 self.text,
                 self.description,
                 f"unimod:{self.unimod_id}",
+                self.prefix,
                 " ".join(self.amino_acids),
             ])).lower()
         return self

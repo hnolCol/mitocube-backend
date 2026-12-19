@@ -429,7 +429,7 @@ class Neo4JPTMSites(PTMSitesABC):
                 "OPTIONAL MATCH (p:Protein {tag : ptm.protein_tag}) "
                 "RETURN ptm.tag as tag, ptm.protein_group_tag as protein_group_tag, "
                 "ptm.position as position, ptm.residue as residue, ptm.modification as modification, "
-                "m.unimod_id as unimod_id, p.gene_name as gene_name"
+                "m.unimod_id as unimod_id, m.prefix as mod_prefix, p.gene_name as gene_name"
             )
             rows = self._driver.execute_query(query, routing_="r", tags=site_tags, result_transformer_=Result.data)
             return {row["tag"]: row for row in rows}
@@ -459,8 +459,13 @@ class Neo4JPTMSites(PTMSitesABC):
                 position = row.get("position")
                 modification = row.get("modification")
                 site_part = f"{residue}{position}" if residue else f"{position}"
+                prefix = row.get("mod_prefix")
+                if prefix:
+                    site_part = f"{prefix}{site_part}"
                 if gene_name is None:
                     text = tag
+                elif prefix:
+                    text = f"{gene_name} {site_part}"
                 elif modification:
                     text = f"{gene_name} {site_part} {modification}"
                 else:
@@ -476,12 +481,16 @@ class Neo4JPTMSites(PTMSitesABC):
                 known = [c for c in constituents if c is not None]
                 gene_name = known[0].get("gene_name") if known else None
                 if known:
+                    known = sorted(known, key=lambda c: c["position"])
                     modification = known[0].get("modification")
                     positions = [c["position"] for c in known]
                     site_parts = [
                         f"{c.get('residue')}{c['position']}" if c.get("residue") else str(c["position"])
                         for c in known
                     ]
+                    prefixes = [c.get("mod_prefix") for c in known]
+                    if all(prefixes):
+                        site_parts = [f"{prefix}{part}" for prefix, part in zip(prefixes, site_parts)]
                     unimod_id = next((c.get("unimod_id") for c in known if c.get("unimod_id") is not None), None)
                 else:
                     match = self._MULTI_SITE_TAG_PATTERN.match(tag)
@@ -489,7 +498,12 @@ class Neo4JPTMSites(PTMSitesABC):
                     positions = [int(position) for position in match.group("positions").split("+")]
                     site_parts = [str(position) for position in positions]
                     unimod_id = None
-                text = f"{gene_name} {'+'.join(site_parts)} {modification}".strip() if gene_name else tag
+                if gene_name is None:
+                    text = tag
+                elif all(c.get("mod_prefix") for c in known) if known else False:
+                    text = f"{gene_name} {'+'.join(site_parts)}"
+                else:
+                    text = f"{gene_name} {'+'.join(site_parts)} {modification}".strip()
                 results[tag] = PTMSiteTextModel(
                     tag=tag, kind="multi_site", text=text,
                     gene_name=gene_name,

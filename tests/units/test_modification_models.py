@@ -69,3 +69,26 @@ def test_modification_response_model_requires_tag():
             unimod_id=21,
             mass_shift=79.966331,
         )
+
+
+def test_modification_prefix_is_lowercased_and_validated():
+    modification = ModificationInsertModel(
+        attribute_tag="att_peptide_modification",
+        value="phospho",
+        text="Phospho",
+        unimod_id=21,
+        prefix="P",
+        mass_shift=79.966331,
+    )
+    assert modification.prefix == "p"
+    assert "p" in modification.s
+
+    with pytest.raises(ValidationError, match="alphanumeric"):
+        ModificationInsertModel(
+            attribute_tag="att_peptide_modification",
+            value="phospho",
+            text="Phospho",
+            unimod_id=21,
+            prefix="phospho!",
+            mass_shift=79.966331,
+        )

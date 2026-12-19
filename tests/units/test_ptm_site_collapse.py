@@ -157,13 +157,13 @@ def test_get_texts_single_multi_and_unknown():
 
     site_row = {
         "tag": "P1_473_PHOSPHO", "protein_group_tag": "pg1", "position": 473,
-        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": "AKT1",
+        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "mod_prefix": "p", "gene_name": "AKT1",
     }
 
     constituent_rows = [
         site_row,
         {"tag": "P1_489_PHOSPHO", "protein_group_tag": "pg1", "position": 489,
-         "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": "AKT1"},
+         "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "mod_prefix": "p", "gene_name": "AKT1"},
     ]
 
     class TwoPhaseDriver(FakeDriver):
@@ -182,12 +182,12 @@ def test_get_texts_single_multi_and_unknown():
     by_tag = {entry["tag"]: entry for entry in texts}
 
     assert by_tag["P1_473_PHOSPHO"]["kind"] == "site"
-    assert by_tag["P1_473_PHOSPHO"]["text"] == "AKT1 S473 PHOSPHO"
+    assert by_tag["P1_473_PHOSPHO"]["text"] == "AKT1 pS473"
     assert by_tag["P1_473_PHOSPHO"]["gene_name"] == "AKT1"
     assert by_tag["P1_473_PHOSPHO"]["unimod_id"] == 21
 
     assert by_tag["P1_473+489_PHOSPHO"]["kind"] == "multi_site"
-    assert by_tag["P1_473+489_PHOSPHO"]["text"] == "AKT1 S473+S489 PHOSPHO"
+    assert by_tag["P1_473+489_PHOSPHO"]["text"] == "AKT1 pS473+pS489"
     assert by_tag["P1_473+489_PHOSPHO"]["positions"] == [473, 489]
     assert by_tag["P1_473+489_PHOSPHO"]["unimod_id"] == 21
 
@@ -234,10 +234,32 @@ def test_get_texts_never_falls_back_to_protein_tags():
 
     no_gene_row = {
         "tag": "P1_473_PHOSPHO", "protein_group_tag": "pg1", "position": 473,
-        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": None,
+        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "mod_prefix": "p", "gene_name": None,
     }
     driver = TwoPhaseDriver([[no_gene_row], []])
     ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
     texts = ptm_sites.get_texts(["P1_473_PHOSPHO"])
     assert texts[0]["text"] == "P1_473_PHOSPHO", "without a gene name the raw tag is returned, not the protein group tag"
     assert texts[0]["gene_name"] is None
+
+
+def test_get_texts_without_prefix_falls_back_to_full_modification_name():
+    from lib.database.neo4j.PTMSites import Neo4JPTMSites
+
+    class TwoPhaseDriver(FakeDriver):
+        def __init__(self, results_per_call):
+            self.results_per_call = results_per_call
+            self.queries = []
+
+        def execute_query(self, query, routing_="r", result_transformer_=None, **params):
+            self.queries.append((query, params))
+            return self.results_per_call.pop(0)
+
+    row = {
+        "tag": "P1_473_PHOSPHO", "protein_group_tag": "pg1", "position": 473,
+        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "mod_prefix": None, "gene_name": "AKT1",
+    }
+    driver = TwoPhaseDriver([[row], []])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+    texts = ptm_sites.get_texts(["P1_473_PHOSPHO"])
+    assert texts[0]["text"] == "AKT1 S473 PHOSPHO"
