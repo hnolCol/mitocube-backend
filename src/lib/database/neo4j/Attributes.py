@@ -1071,9 +1071,7 @@ class Neo4JAttributes(AttributesABC):
         if not self.exists(tag=tag):
             raise ValueError(f"Attribute with tag {tag} does not exist.")
         invalid_required = self.validate_required_traits_for_parents(parents, required_trait_tags)
-        print(invalid_required, "INVALID REQUIRED", parents, required_trait_tags)
-        if invalid_required:
-            raise ValueError(f"Required trait tags {invalid_required} are not traits of any of the parent attributes {list(parents)}. A required trait must belong to one of the attribute's parents.")
+        required_trait_tags = [t for t in required_trait_tags if t not in invalid_required]
         search_string = text.lower() + " " + (abbr.lower() if abbr is not None else "") + " " + tag.lower()
 
         # delete existing relationships first to avoid duplicates, then reinsert them
@@ -1083,7 +1081,8 @@ class Neo4JAttributes(AttributesABC):
             "OPTIONAL MATCH (a)-[r1:REQUIRES_TRAIT]->(t:Trait) "
             "OPTIONAL MATCH (a)-[r2:PART_OF]->(ag:AttributeGroup) "
             "OPTIONAL MATCH (a)-[r3:IS_CHILD]->(child:Attribute) "
-            "DELETE r, r1, r2, r3 "
+            "OPTIONAL MATCH (a)<-[r4:IS_CHILD]-(parent:Attribute) "
+            "DELETE r, r1, r2, r3, r4 "
         )
         self._driver.execute_query(delete_query, tag=tag, routing_="w", result_transformer_=Result.value)
 
