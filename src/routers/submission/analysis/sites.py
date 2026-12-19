@@ -30,7 +30,7 @@ def get_collapsed_sites(submission_tag : str, aggregation : Literal["sum","mean"
     (feature_tag, kind, maps_to, protein_group_tag, modification, precursor_count).
     """
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
-    if db.ptm_sites.count(submission_tag = submission_tag) == 0:
+    if db.ptm_sites.count(submission_tag = submission_tag) == 0 and not db.ptm_sites.has_collapsed_sites(submission_tag):
         raise HTTPException(status_code=404, detail="No PTM site quantification found for this submission.")
 
     parsed_sample_tags : Optional[List[str]] = None

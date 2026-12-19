@@ -29,7 +29,7 @@ def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
 
     if level == "ptm_site":
-        if db.ptm_sites.count(submission_tag = submission_tag) == 0: raise HTTPException(status_code=404, detail="No PTM site quantification found for this submission.")
+        if db.ptm_sites.count(submission_tag = submission_tag) == 0 and not db.ptm_sites.has_collapsed_sites(submission_tag): raise HTTPException(status_code=404, detail="No PTM site quantification found for this submission.")
     elif not db.submissions.quantification_exists(tag = submission_tag, type = "proteins"): raise HTTPException(status_code=404, detail="No quantification data found for this submission.")
     
     condition_applications = db.samples.get_condition_applications_by_sample_for_submission(submission_tag=submission_tag, sort_ca_tags=True, return_sample_index=False)  # already excludes excluded samples

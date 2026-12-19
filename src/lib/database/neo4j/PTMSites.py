@@ -260,6 +260,22 @@ class Neo4JPTMSites(PTMSitesABC):
         return r[0] if len(r) > 0 else 0
 
 
+    def has_collapsed_sites(self, submission_tag : str) -> bool:
+        """Returns True if the submission has modified precursor quantifications that would
+        produce collapsed site level features (a quantified precursor supporting a site
+        whose modification it carries via [:CARRIES]). Independent of the uploaded site
+        quantification ([:QUANTIFIED] on the site itself)."""
+        query = (
+            "MATCH (sub:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(:Sample)-[:QUANTIFIED]->(pre:Precursor) "
+            "MATCH (ptm:PTMSite)-[:OF_MODIFICATION]->(m:Modification:Trait) "
+            "WHERE (ptm)-[:SUPPORTED_BY]->(pre) AND (pre)-[:CARRIES]->(m) "
+            "RETURN count(*) > 0"
+        )
+        r = self._driver.execute_query(query, routing_="r", submission_tag=submission_tag, result_transformer_=Result.value)
+        if not isinstance(r, list) or len(r) == 0:
+            return False
+        return bool(r[0])
+
     def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True) -> tuple:
         """Collapses the modified precursor quantifications of a submission to site level features.
 

@@ -90,7 +90,7 @@ def get_dataset_volcano(submission_tag : str,
     
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
     if level == "ptm_site":
-        data_exist = db.ptm_sites.count(submission_tag = submission_tag) > 0
+        data_exist = db.ptm_sites.count(submission_tag = submission_tag) > 0 or db.ptm_sites.has_collapsed_sites(submission_tag)
     else:
         data_exist = db.submissions.quantification_exists(tag = submission_tag, type = "protein_groups")
     if not data_exist:  return no_data_found_http_exception

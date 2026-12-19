@@ -95,6 +95,15 @@ class PTMSitesABC(ABC):
         """
 
     @abstractmethod
+    def has_collapsed_sites(self, submission_tag : str) -> bool:
+        """
+        Returns True if the submission has modified precursor quantifications that would
+        produce collapsed site level features (a quantified precursor supporting a site
+        whose modification it carries via [:CARRIES]). This is independent of the uploaded
+        site quantification ([:QUANTIFIED] on the site itself).
+        """
+
+    @abstractmethod
     def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True) -> tuple:
         """
         Collapses the modified precursor quantifications of a submission to site level features.
