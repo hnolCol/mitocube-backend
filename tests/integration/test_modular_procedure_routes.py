@@ -79,7 +79,8 @@ class FakeModularProceduresDB:
                 status="PUBLISHED", version=1, lineage_tag="proc-2", content_hash="abc123", user_tag="abcdefgh",
                 created_at=2.0, published_at=3.0,
                 condition_application_tags=["ca-1"], protocol_tags=["protocol-2"],
-                success_submission_state="PROCESSED"),
+                success_submission_state="PROCESSED",
+                success_sample_state="DIGESTED", required_sample_state="LYSED"),
         }
         self.submission_links = {
             "proc-2": [
@@ -150,7 +151,11 @@ class FakeModularProceduresDB:
             tag=new_tag, title=parent.title, description=parent.description,
             status="DRAFT", version=new_version, lineage_tag=parent.lineage_tag,
             user_tag=user_tag, condition_application_tags=parent.condition_application_tags,
-            protocol_tags=parent.protocol_tags)
+            protocol_tags=parent.protocol_tags,
+            success_submission_state=parent.success_submission_state,
+            required_submission_state=parent.required_submission_state,
+            success_sample_state=parent.success_sample_state,
+            required_sample_state=parent.required_sample_state)
         return self.procedures[new_tag]
 
     def retire(self, tag, user_tag):
@@ -1002,6 +1007,9 @@ class TestModularProcedureVersionRoutes:
         assert body["lineage_tag"] == "proc-2"
         assert body["title"] == "SP3 Digestion"
         assert body["protocol_tags"] == ["protocol-2"]
+        assert body["success_submission_state"] == "PROCESSED"
+        assert body["success_sample_state"] == "DIGESTED"
+        assert body["required_sample_state"] == "LYSED"
 
     def test_create_version_from_draft_rejected(self, client):
         resp = client.post("/api/procedures/proc-1/versions")

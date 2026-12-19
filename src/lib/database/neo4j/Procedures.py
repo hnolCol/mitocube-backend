@@ -298,6 +298,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "output_plate_type": parent.output_plate_type,
             "success_submission_state": parent.success_submission_state,
             "required_submission_state": parent.required_submission_state,
+            "success_sample_state": parent.success_sample_state,
+            "required_sample_state": parent.required_sample_state,
             "pubmed_ids": list(parent.pubmed_ids or []),
             "min_output_wells_per_sample": parent.min_output_wells_per_sample if parent.min_output_wells_per_sample is not None else 1,
             "max_output_wells_per_sample": parent.max_output_wells_per_sample,
@@ -1278,7 +1280,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
         done_submission_tags = self._driver.execute_query(
             "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
             "(w:ExecutionWell {execution_tag : $execution_tag, side : 'INPUT'}) "
-            "MATCH (s:Sample)-[:IN_WELL]->(w)<-[:HAS_SAMPLE]-(sub:Submission) "
+            "MATCH (sub:Submission)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w) "
             "MATCH (sub)-[r:IN_PROCEDURE]->(m:ModularProcedure {tag : $procedure_tag}) "
             "SET r.done = true, r.done_at = $done_at, r.done_by = $user_tag "
             "RETURN collect(DISTINCT sub.tag) as done_submissions",
@@ -1309,7 +1311,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
             submission_tags = self._driver.execute_query(
                 "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
                 "(w:ExecutionWell {execution_tag : $execution_tag, side : 'INPUT'}) "
-                "MATCH (s:Sample)-[:IN_WELL]->(w)<-[:HAS_SAMPLE]-(sub:Submission) "
+                "MATCH (sub:Submission)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w) "
                 "RETURN collect(DISTINCT sub.tag) as submissions",
                 routing_="r", execution_tag=execution_tag, result_transformer_=Result.value)
             submission_tags = submission_tags[0] if len(submission_tags) > 0 else []
@@ -1325,7 +1327,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
             "(w:ExecutionWell {execution_tag : $execution_tag, side : 'OUTPUT'}) "
             "MATCH (w)-[:HAS_APPLICATION]->(c:ConditionApplication) "
-            "MATCH (s:Sample)-[:IN_WELL]->(w)<-[:HAS_SAMPLE]-(sub:Submission) "
+            "MATCH (sub:Submission)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w) "
             "WHERE sub.tag IN $submission_tags "
             "MERGE (sub)-[r:HAS_APPLICATION]->(c) "
             "SET r.created_at = timestamp() ",
