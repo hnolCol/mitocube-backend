@@ -3,7 +3,7 @@ from abc import abstractmethod, ABC
 from typing import List, Dict, Optional
 import pandas as pd
 import pandas as pd
-from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel
+from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel, PTMSiteTextModel
 
 
 class PTMSitesABC(ABC):
@@ -101,6 +101,17 @@ class PTMSitesABC(ABC):
         produce collapsed site level features (a quantified precursor supporting a site
         whose modification it carries via [:CARRIES]). This is independent of the uploaded
         site quantification ([:QUANTIFIED] on the site itself).
+        """
+
+    @abstractmethod
+    def get_texts(self, tags : List[str]) -> List[dict]:
+        """
+        Resolves display texts for PTM site tags and multi-site feature tags in bulk,
+        e.g. 'P12345_S473_PHOSPHO' -> 'AKT1 S473 PHOSPHO' and
+        'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO'. The gene name is resolved via the
+        site's protein tag; unknown tags resolve to themselves (kind 'unknown').
+        Returns a list of dicts (tag, kind, text, gene_name, protein_group_tag, position,
+        positions, residue, modification, unimod_id), one per requested tag, in input order.
         """
 
     @abstractmethod

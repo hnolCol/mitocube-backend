@@ -1,10 +1,13 @@
 from __future__ import annotations
+import re
 from typing import List, Dict, Optional
 from neo4j import Driver, Result
 import pandas as pd
 from lib.database.abstract.PTMSites import PTMSitesABC
 from lib.database.abstract.Samples import SamplesABC
 from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel, build_multi_site_feature_tag
+
+MULTI_SITE_TAG_PATTERN = re.compile(r"^(?P<protein_tag>[^_]+)_(?P<positions>\d+(?:\+\d+)*)_(?P<modification>.+)$")
 
 
 class Neo4JPTMSites(PTMSitesABC):
@@ -404,3 +407,90 @@ class Neo4JPTMSites(PTMSitesABC):
             for feature in feature_metadata.values()
         ]
         return aggregated, metadata
+
+
+    _MULTI_SITE_TAG_PATTERN = MULTI_SITE_TAG_PATTERN
+
+    def get_texts(self, tags : List[str]) -> List[dict]:
+        """Resolves display texts for PTM site tags and multi-site feature tags in bulk,
+        e.g. 'P12345_S473_PHOSPHO' -> 'AKT1 S473 PHOSPHO' and
+        'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO'. The gene name is resolved via the
+        site's protein tag; unknown tags resolve to themselves (kind 'unknown')."""
+        from config.models.ptms import PTMSiteTextModel
+
+        def _resolve_site_rows(site_tags : List[str]) -> dict:
+            if len(site_tags) == 0:
+                return {}
+            query = (
+                "UNWIND $tags as tag "
+                "MATCH (ptm:PTMSite {tag : tag}) "
+                "OPTIONAL MATCH (ptm)-[:OF_MODIFICATION]->(m:Modification:Trait) "
+                "OPTIONAL MATCH (p:Protein {tag : ptm.protein_tag}) "
+                "RETURN ptm.tag as tag, ptm.protein_group_tag as protein_group_tag, "
+                "ptm.position as position, ptm.residue as residue, ptm.modification as modification, "
+                "m.unimod_id as unimod_id, p.gene_name as gene_name"
+            )
+            rows = self._driver.execute_query(query, routing_="r", tags=site_tags, result_transformer_=Result.data)
+            return {row["tag"]: row for row in rows}
+
+        requested = list(dict.fromkeys(tags))
+        site_rows = _resolve_site_rows(requested)
+        results = {}
+        missing = [tag for tag in requested if tag not in site_rows]
+
+        # multi-site feature tags: resolve their constituent single sites and combine
+        multi_constituents = {}
+        for tag in missing:
+            match = self._MULTI_SITE_TAG_PATTERN.match(tag)
+            if match:
+                protein_tag = match.group("protein_tag")
+                positions = [int(position) for position in match.group("positions").split("+")]
+                modification = match.group("modification")
+                multi_constituents[tag] = [f"{protein_tag}_{position}_{modification}" for position in positions]
+        constituent_tags = [site_tag for constituents in multi_constituents.values() for site_tag in constituents]
+        constituent_rows = _resolve_site_rows(constituent_tags)
+
+        for tag in requested:
+            if tag in site_rows:
+                row = site_rows[tag]
+                gene = row.get("gene_name") or row.get("protein_group_tag") or tag
+                residue = row.get("residue")
+                position = row.get("position")
+                modification = row.get("modification")
+                site_part = f"{residue}{position}" if residue else f"{position}"
+                results[tag] = PTMSiteTextModel(
+                    tag=tag, kind="site", text=f"{gene} {site_part} {modification}" if modification else f"{gene} {site_part}",
+                    gene_name=row.get("gene_name"), protein_group_tag=row.get("protein_group_tag"),
+                    position=position, positions=[position] if position is not None else [],
+                    residue=residue, modification=modification, unimod_id=row.get("unimod_id"),
+                ).model_dump()
+            elif tag in multi_constituents:
+                constituents = [constituent_rows.get(site_tag) for site_tag in multi_constituents[tag]]
+                known = [c for c in constituents if c is not None]
+                if known:
+                    gene = known[0].get("gene_name") or known[0].get("protein_group_tag") or tag
+                    modification = known[0].get("modification")
+                    positions = [c["position"] for c in known]
+                    site_parts = [
+                        f"{c.get('residue')}{c['position']}" if c.get("residue") else str(c["position"])
+                        for c in known
+                    ]
+                    unimod_id = next((c.get("unimod_id") for c in known if c.get("unimod_id") is not None), None)
+                else:
+                    match = self._MULTI_SITE_TAG_PATTERN.match(tag)
+                    gene = match.group("protein_tag")
+                    modification = match.group("modification")
+                    positions = [int(position) for position in match.group("positions").split("+")]
+                    site_parts = [str(position) for position in positions]
+                    unimod_id = None
+                results[tag] = PTMSiteTextModel(
+                    tag=tag, kind="multi_site", text=f"{gene} {'+'.join(site_parts)} {modification}".strip(),
+                    gene_name=known[0].get("gene_name") if known else None,
+                    protein_group_tag=known[0].get("protein_group_tag") if known else None,
+                    position=None, positions=positions, residue=None, modification=modification,
+                    unimod_id=unimod_id,
+                ).model_dump()
+            else:
+                results[tag] = PTMSiteTextModel(tag=tag, kind="unknown", text=tag).model_dump()
+
+        return [results[tag] for tag in requested]

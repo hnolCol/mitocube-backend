@@ -63,6 +63,27 @@ class PTMSiteResponseModel(PTMSiteBaseModel):
     precursor_tags : List[str] = []
 
 
+class PTMSiteTextsRequestModel(BaseModel):
+    """Request model for resolving display texts of PTM site tags in bulk. Accepts single
+    site tags (e.g. P12345_S473_PHOSPHO) and multi-site feature tags (e.g. P12345_473+489_PHOSPHO)."""
+    tags : List[str]
+
+class PTMSiteTextModel(BaseModel):
+    """Display text resolution for a PTM site tag or multi-site feature tag. The text follows
+    the 'GeneName residue+position modification' scheme, e.g. 'AKT1 S473 PHOSPHO' for a single
+    site or 'AKT1 S473+S489 PHOSPHO' for a multi-site feature. Unknown tags resolve to themselves."""
+    tag : str
+    kind : str # 'site', 'multi_site' or 'unknown'
+    text : str
+    gene_name : Optional[str] = None
+    protein_group_tag : Optional[str] = None
+    position : Optional[int] = None # single sites only
+    positions : List[int] = [] # multi-site features: the combined positions
+    residue : Optional[str] = None
+    modification : Optional[str] = None
+    unimod_id : Optional[int] = None
+
+
 def build_multi_site_feature_tag(protein_tag : str, positions : List[int], modification : str) -> str:
     """
     Builds the tag of a multi-site feature from its constituent sites, e.g.

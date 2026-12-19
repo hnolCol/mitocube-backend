@@ -148,3 +148,69 @@ def test_collapse_unimod_filter_is_applied_to_both_queries():
     ptm_sites.collapse("sub1")
     for query, params in zip(driver.queries, driver.params):
         assert params["unimod_ids"] is None
+
+
+def test_get_texts_single_multi_and_unknown():
+    """The site text resolution for volcano/heatmap labels: single sites, multi-site
+    feature tags (via their constituent sites) and unknown tags."""
+    from lib.database.neo4j.PTMSites import Neo4JPTMSites
+
+    site_row = {
+        "tag": "P1_473_PHOSPHO", "protein_group_tag": "pg1", "position": 473,
+        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": "AKT1",
+    }
+    constituent_rows = [
+        site_row,
+        {"tag": "P1_489_PHOSPHO", "protein_group_tag": "pg1", "position": 489,
+         "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": "AKT1"},
+    ]
+
+    class TwoPhaseDriver(FakeDriver):
+        def __init__(self, results_per_call):
+            self.results_per_call = results_per_call
+            self.queries = []
+
+        def execute_query(self, query, routing_="r", result_transformer_=None, **params):
+            self.queries.append((query, params))
+            return self.results_per_call.pop(0)
+
+    driver = TwoPhaseDriver([[site_row], constituent_rows])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+
+    texts = ptm_sites.get_texts(["P1_473_PHOSPHO", "P1_473+489_PHOSPHO", "not_a_tag"])
+    by_tag = {entry["tag"]: entry for entry in texts}
+
+    assert by_tag["P1_473_PHOSPHO"]["kind"] == "site"
+    assert by_tag["P1_473_PHOSPHO"]["text"] == "AKT1 S473 PHOSPHO"
+    assert by_tag["P1_473_PHOSPHO"]["gene_name"] == "AKT1"
+    assert by_tag["P1_473_PHOSPHO"]["unimod_id"] == 21
+
+    assert by_tag["P1_473+489_PHOSPHO"]["kind"] == "multi_site"
+    assert by_tag["P1_473+489_PHOSPHO"]["text"] == "AKT1 S473+S489 PHOSPHO"
+    assert by_tag["P1_473+489_PHOSPHO"]["positions"] == [473, 489]
+    assert by_tag["P1_473+489_PHOSPHO"]["unimod_id"] == 21
+
+    assert by_tag["not_a_tag"]["kind"] == "unknown"
+    assert by_tag["not_a_tag"]["text"] == "not_a_tag"
+
+    # input order preserved, duplicates removed
+    assert [entry["tag"] for entry in texts] == ["P1_473_PHOSPHO", "P1_473+489_PHOSPHO", "not_a_tag"]
+
+
+def test_get_texts_multi_site_without_known_constituents_falls_back_to_tag_parts():
+    from lib.database.neo4j.PTMSites import Neo4JPTMSites
+
+    class TwoPhaseDriver(FakeDriver):
+        def __init__(self, results_per_call):
+            self.results_per_call = results_per_call
+            self.queries = []
+
+        def execute_query(self, query, routing_="r", result_transformer_=None, **params):
+            self.queries.append((query, params))
+            return self.results_per_call.pop(0)
+
+    driver = TwoPhaseDriver([[], []])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+    texts = ptm_sites.get_texts(["P1_473+489_PHOSPHO"])
+    assert texts[0]["text"] == "P1 473+489 PHOSPHO"
+    assert texts[0]["kind"] == "multi_site"

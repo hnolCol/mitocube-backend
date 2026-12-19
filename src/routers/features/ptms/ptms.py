@@ -3,7 +3,7 @@ from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 from typing import List, Optional
 from config.models.user import UserModel
-from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel
+from config.models.ptms import PTMSiteInsertModel, PTMSiteResponseModel, PTMSiteTextsRequestModel, PTMSiteTextModel
 from services.users import is_user_at_least_curator, get_user_from_token
 from services.submission import check_submission_access, check_submission_tags_access
 
@@ -11,6 +11,16 @@ from services.submission import check_submission_access, check_submission_tags_a
 router = APIRouter(dependencies=[Depends(get_user_from_token)],
     prefix="/api/features/ptms",
     tags=["Features", "PTMSites"])
+
+
+@router.post("/texts", summary="Resolves display texts for PTM site tags and multi-site feature tags in bulk.")
+def get_ptm_site_texts(request : PTMSiteTextsRequestModel, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> List[PTMSiteTextModel]:
+    """
+    Resolves the display texts ('GeneName residue+position modification', e.g. 'AKT1 S473 PHOSPHO')
+    for PTM site tags and multi-site feature tags (e.g. 'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO')
+    in bulk, e.g. to label a site level volcano or heatmap. Unknown tags resolve to themselves.
+    """
+    return [PTMSiteTextModel(**entry) for entry in db.ptm_sites.get_texts(tags = request.tags)]
 
 
 @router.get("/q", summary="Finds PTM sites by search query.")
