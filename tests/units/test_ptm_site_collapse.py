@@ -263,3 +263,23 @@ def test_get_texts_without_prefix_falls_back_to_full_modification_name():
     ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
     texts = ptm_sites.get_texts(["P1_473_PHOSPHO"])
     assert texts[0]["text"] == "AKT1 S473 PHOSPHO"
+
+
+def test_collapse_multiplicity_is_counted_per_modification():
+    """Regression lock on the query shape: a precursor with ox + phospho (one edge per
+    modification) counts as unique evidence for each of its single sites, while a precursor
+    with the same modification at two positions does not - the single-site query requires
+    exactly one CARRIES edge to the site's Modification node, and the multi-site query
+    counts carries per modification before forming a feature."""
+    class CapturingDriver(FakeDriver):
+        def __init__(self, results):
+            super().__init__(results)
+
+    driver = CapturingDriver(results=[[], []])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+    ptm_sites.collapse("sub1")
+    single_site_query, multi_site_query = driver.queries[0], driver.queries[1]
+    assert "count { (pre)-[:CARRIES]->(m) } = 1" in single_site_query, \
+        "unique evidence = exactly one CARRIES edge to the site's modification (per-modification count)"
+    assert "count(*) as n_carries" in multi_site_query and "WHERE n_carries > 1" in multi_site_query, \
+        "multi-site features only form for >1 carries of the SAME modification"

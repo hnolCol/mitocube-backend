@@ -284,11 +284,16 @@ class Neo4JPTMSites(PTMSitesABC):
 
         Single sites are quantified from their uniquely assignable supporting precursors: a
         precursor contributes to a site iff it carries the site's modification (via [:CARRIES])
-        at exactly one position. Precursors carrying the modification at multiple positions do
-        not contribute to a single site; instead they form their own multi-site feature
-        (e.g. P12345_S473+S489_PHOSPHO) which maps to each of its constituent sites. A site
-        has a value for a sample iff at least one supporting precursor is quantified in it
-        (no NaN is written; missing values are the non-existence of the [:QUANTIFIED] link).
+        at exactly one position. The multiplicity is counted per modification (the number of
+        CARRIES edges to the same Modification node): a precursor carrying phosphorylation at
+        one position plus e.g. methionine oxidation elsewhere (ox + phospho) still counts as
+        unique evidence for its single phospho site (and for its single oxidation site), while
+        a precursor carrying the SAME modification at multiple positions (e.g. doubly
+        phosphorylated) contributes to no single site and instead forms its own multi-site
+        feature (e.g. P12345_473+489_PHOSPHO) which maps to each of its constituent sites.
+        Mixed-modification combinations never form their own feature. A site has a value for a
+        sample iff at least one supporting precursor is quantified in it (no NaN is written;
+        missing values are the non-existence of the [:QUANTIFIED] link).
 
         Multiple supporting precursors are aggregated by sum (default) or mean.
 
