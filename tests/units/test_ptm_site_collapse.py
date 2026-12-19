@@ -159,6 +159,7 @@ def test_get_texts_single_multi_and_unknown():
         "tag": "P1_473_PHOSPHO", "protein_group_tag": "pg1", "position": 473,
         "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": "AKT1",
     }
+
     constituent_rows = [
         site_row,
         {"tag": "P1_489_PHOSPHO", "protein_group_tag": "pg1", "position": 489,
@@ -212,5 +213,31 @@ def test_get_texts_multi_site_without_known_constituents_falls_back_to_tag_parts
     driver = TwoPhaseDriver([[], []])
     ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
     texts = ptm_sites.get_texts(["P1_473+489_PHOSPHO"])
-    assert texts[0]["text"] == "P1 473+489 PHOSPHO"
+    # without a gene name the raw tag is returned - never a protein or protein group tag
+    assert texts[0]["text"] == "P1_473+489_PHOSPHO"
     assert texts[0]["kind"] == "multi_site"
+    assert texts[0]["gene_name"] is None
+
+
+def test_get_texts_never_falls_back_to_protein_tags():
+    """The display text must use gene names, never protein or protein group tags."""
+    from lib.database.neo4j.PTMSites import Neo4JPTMSites
+
+    class TwoPhaseDriver(FakeDriver):
+        def __init__(self, results_per_call):
+            self.results_per_call = results_per_call
+            self.queries = []
+
+        def execute_query(self, query, routing_="r", result_transformer_=None, **params):
+            self.queries.append((query, params))
+            return self.results_per_call.pop(0)
+
+    no_gene_row = {
+        "tag": "P1_473_PHOSPHO", "protein_group_tag": "pg1", "position": 473,
+        "residue": "S", "modification": "PHOSPHO", "unimod_id": 21, "gene_name": None,
+    }
+    driver = TwoPhaseDriver([[no_gene_row], []])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+    texts = ptm_sites.get_texts(["P1_473_PHOSPHO"])
+    assert texts[0]["text"] == "P1_473_PHOSPHO", "without a gene name the raw tag is returned, not the protein group tag"
+    assert texts[0]["gene_name"] is None

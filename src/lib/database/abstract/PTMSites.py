@@ -107,9 +107,10 @@ class PTMSitesABC(ABC):
     def get_texts(self, tags : List[str]) -> List[dict]:
         """
         Resolves display texts for PTM site tags and multi-site feature tags in bulk,
-        e.g. 'P12345_S473_PHOSPHO' -> 'AKT1 S473 PHOSPHO' and
-        'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO'. The gene name is resolved via the
-        site's protein tag; unknown tags resolve to themselves (kind 'unknown').
+        e.g. 'P12345_473_PHOSPHO' -> 'AKT1 S473 PHOSPHO' and
+        'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO'. The text always uses the gene name
+        of the site's protein; if no gene name is available the raw tag is returned instead of
+        a protein tag. Unknown tags resolve to themselves (kind 'unknown').
         Returns a list of dicts (tag, kind, text, gene_name, protein_group_tag, position,
         positions, residue, modification, unimod_id), one per requested tag, in input order.
         """

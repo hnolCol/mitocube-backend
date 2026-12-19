@@ -413,9 +413,10 @@ class Neo4JPTMSites(PTMSitesABC):
 
     def get_texts(self, tags : List[str]) -> List[dict]:
         """Resolves display texts for PTM site tags and multi-site feature tags in bulk,
-        e.g. 'P12345_S473_PHOSPHO' -> 'AKT1 S473 PHOSPHO' and
-        'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO'. The gene name is resolved via the
-        site's protein tag; unknown tags resolve to themselves (kind 'unknown')."""
+        e.g. 'P12345_473_PHOSPHO' -> 'AKT1 S473 PHOSPHO' and
+        'P12345_473+489_PHOSPHO' -> 'AKT1 S473+S489 PHOSPHO'. The text always uses the gene name
+        of the site's protein; if no gene name is available the raw tag is returned instead of
+        a protein tag. Unknown tags resolve to themselves (kind 'unknown')."""
         from config.models.ptms import PTMSiteTextModel
 
         def _resolve_site_rows(site_tags : List[str]) -> dict:
@@ -453,13 +454,19 @@ class Neo4JPTMSites(PTMSitesABC):
         for tag in requested:
             if tag in site_rows:
                 row = site_rows[tag]
-                gene = row.get("gene_name") or row.get("protein_group_tag") or tag
+                gene_name = row.get("gene_name")
                 residue = row.get("residue")
                 position = row.get("position")
                 modification = row.get("modification")
                 site_part = f"{residue}{position}" if residue else f"{position}"
+                if gene_name is None:
+                    text = tag
+                elif modification:
+                    text = f"{gene_name} {site_part} {modification}"
+                else:
+                    text = f"{gene_name} {site_part}"
                 results[tag] = PTMSiteTextModel(
-                    tag=tag, kind="site", text=f"{gene} {site_part} {modification}" if modification else f"{gene} {site_part}",
+                    tag=tag, kind="site", text=text,
                     gene_name=row.get("gene_name"), protein_group_tag=row.get("protein_group_tag"),
                     position=position, positions=[position] if position is not None else [],
                     residue=residue, modification=modification, unimod_id=row.get("unimod_id"),
@@ -467,8 +474,8 @@ class Neo4JPTMSites(PTMSitesABC):
             elif tag in multi_constituents:
                 constituents = [constituent_rows.get(site_tag) for site_tag in multi_constituents[tag]]
                 known = [c for c in constituents if c is not None]
+                gene_name = known[0].get("gene_name") if known else None
                 if known:
-                    gene = known[0].get("gene_name") or known[0].get("protein_group_tag") or tag
                     modification = known[0].get("modification")
                     positions = [c["position"] for c in known]
                     site_parts = [
@@ -478,14 +485,14 @@ class Neo4JPTMSites(PTMSitesABC):
                     unimod_id = next((c.get("unimod_id") for c in known if c.get("unimod_id") is not None), None)
                 else:
                     match = self._MULTI_SITE_TAG_PATTERN.match(tag)
-                    gene = match.group("protein_tag")
                     modification = match.group("modification")
                     positions = [int(position) for position in match.group("positions").split("+")]
                     site_parts = [str(position) for position in positions]
                     unimod_id = None
+                text = f"{gene_name} {'+'.join(site_parts)} {modification}".strip() if gene_name else tag
                 results[tag] = PTMSiteTextModel(
-                    tag=tag, kind="multi_site", text=f"{gene} {'+'.join(site_parts)} {modification}".strip(),
-                    gene_name=known[0].get("gene_name") if known else None,
+                    tag=tag, kind="multi_site", text=text,
+                    gene_name=gene_name,
                     protein_group_tag=known[0].get("protein_group_tag") if known else None,
                     position=None, positions=positions, residue=None, modification=modification,
                     unimod_id=unimod_id,
