@@ -22,8 +22,8 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
     )
 
 
-def handle_pairwise(submission_tag: str, annotation_tag: str, sample_tags: list, sample_tags_left: list, sample_tags_right: list, suffix: str, equal_variance: bool, fdr: float, db : DatabaseABC, level : Literal["protein","ptm_site"] = "protein"):
-    dt = db.get_datatable(tag = submission_tag, annotation_tag= annotation_tag, sample_tags=sample_tags, use_sample_tags=True, level=level)
+def handle_pairwise(submission_tag: str, annotation_tag: str, sample_tags: list, sample_tags_left: list, sample_tags_right: list, suffix: str, equal_variance: bool, fdr: float, db : DatabaseABC, level : Literal["protein","ptm_site"] = "protein", unimod_ids : list = None):
+    dt = db.get_datatable(tag = submission_tag, annotation_tag= annotation_tag, sample_tags=sample_tags, use_sample_tags=True, level=level, ptm_unimod_ids = unimod_ids if level == "ptm_site" else None)
     if dt.empty:
         raise HTTPException(status_code=404, detail="No data found for the given submission and annotation tag. Ensure that the annotation tag is correct and that there is data available. Double check the ca_tags please.") 
     if sample_tags_left.size < 2 or sample_tags_right.size < 2:
@@ -62,6 +62,7 @@ def get_dataset_volcano(submission_tag : str,
                         equal_variance : bool = True,
                         fdr : float = 0.05,
                         level : Literal["protein","ptm_site"] = "protein",
+                        unimod_ids : str = None,
                         user : UserModel = Depends(get_user_from_token),
                         db : DatabaseABC = Depends(get_db)
                   ):
@@ -102,7 +103,8 @@ def get_dataset_volcano(submission_tag : str,
     # check if sample tags not empty 
 
 
-    stats = handle_pairwise(submission_tag=submission_tag, annotation_tag=annotation_tag, sample_tags=sample_tags, sample_tags_left=sample_tags_left, sample_tags_right=sample_tags_right, suffix=suffix, equal_variance=equal_variance, fdr=fdr, db = db, level = level)
+    parsed_unimod_ids = [int(u.strip()) for u in unimod_ids.replace(",", ";").split(";") if u.strip()] if unimod_ids else None
+    stats = handle_pairwise(submission_tag=submission_tag, annotation_tag=annotation_tag, sample_tags=sample_tags, sample_tags_left=sample_tags_left, sample_tags_right=sample_tags_right, suffix=suffix, equal_variance=equal_variance, fdr=fdr, db = db, level = level, unimod_ids = parsed_unimod_ids)
     
     return {"stats" : stats.to_dict(orient="records"), 
             "suffix" : suffix, 

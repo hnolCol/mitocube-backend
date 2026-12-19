@@ -25,7 +25,7 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
 )
 
 @router.get("/{submission_tag}/heatmap")
-def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag : str = None, fdr : float = 0.001, n_clusters : int = 8, sample_tags : str = None, level : Literal["protein","ptm_site"] = "protein", user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
+def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag : str = None, fdr : float = 0.001, n_clusters : int = 8, sample_tags : str = None, level : Literal["protein","ptm_site"] = "protein", unimod_ids : str = None, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
     check_submission_access(submission_tag = submission_tag, user = user, db = db)
 
     if level == "ptm_site":
@@ -58,7 +58,8 @@ def get_heatmap(submission_tag : str, attribute_tag : str = None, annotation_tag
         .drop(columns='_grp')
     )
     sample_tags = condition_applications.index.tolist()
-    data_table = db.get_datatable(tag = submission_tag, annotation_tag = annotation_tag, sample_tags = sample_tags, use_sample_tags=True, level = level)
+    parsed_unimod_ids = [int(u.strip()) for u in unimod_ids.replace(",", ";").split(";") if u.strip()] if unimod_ids else None
+    data_table = db.get_datatable(tag = submission_tag, annotation_tag = annotation_tag, sample_tags = sample_tags, use_sample_tags=True, level = level, ptm_unimod_ids = parsed_unimod_ids if level == "ptm_site" else None)
     data_table = data_table.loc[:,condition_applications.index]
     #print("data_table shape:", data_table.shape, "condition_applications shape:", condition_applications.shape, "reached")
     try:

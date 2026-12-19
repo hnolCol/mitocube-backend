@@ -276,7 +276,7 @@ class Neo4JPTMSites(PTMSitesABC):
             return False
         return bool(r[0])
 
-    def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True) -> tuple:
+    def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True, unimod_ids : List[int] = None) -> tuple:
         """Collapses the modified precursor quantifications of a submission to site level features.
 
         Single sites are quantified from their uniquely assignable supporting precursors: a
@@ -299,6 +299,7 @@ class Neo4JPTMSites(PTMSitesABC):
             "WHERE $sample_tags IS NULL OR sample.tag IN $sample_tags "
             "MATCH (ptm:PTMSite)-[:SUPPORTED_BY]->(pre), (ptm)-[:OF_MODIFICATION]->(m:Modification:Trait) "
             "WHERE (pre)-[:CARRIES]->(m) AND count { (pre)-[:CARRIES]->(m) } = 1 "
+            "AND ($unimod_ids IS NULL OR m.unimod_id IN $unimod_ids) "
             "RETURN ptm.tag as feature_tag, ptm.protein_group_tag as protein_group_tag, "
             "ptm.modification as modification, "
             "sample.tag as sample_tag, sample.sample_index as sample_index, "
@@ -306,6 +307,7 @@ class Neo4JPTMSites(PTMSitesABC):
         )
         multi_site_query = (
             "MATCH (pre:Precursor)-[:CARRIES]->(m:Modification:Trait) "
+            "WHERE $unimod_ids IS NULL OR m.unimod_id IN $unimod_ids "
             "WITH pre, m, count(*) as n_carries "
             "WHERE n_carries > 1 "
             "MATCH (ptm:PTMSite)-[:OF_MODIFICATION]->(m) "
@@ -325,6 +327,7 @@ class Neo4JPTMSites(PTMSitesABC):
             routing_="r",
             submission_tag=submission_tag,
             sample_tags=sample_tags,
+            unimod_ids=unimod_ids,
             result_transformer_=Result.data,
         )
         multi_records = self._driver.execute_query(
@@ -332,6 +335,7 @@ class Neo4JPTMSites(PTMSitesABC):
             routing_="r",
             submission_tag=submission_tag,
             sample_tags=sample_tags,
+            unimod_ids=unimod_ids,
             result_transformer_=Result.data,
         )
 

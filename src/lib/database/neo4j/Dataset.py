@@ -224,13 +224,13 @@ class Neo4JDataset(DatasetABC):
         
     
     
-    def get_datatable(self, tag : str, sample_tags : List[str] = None, annotation_tag : str = None, use_sample_tags : bool = False, level : Literal["protein","precursor","ptm_site"] = "protein") -> pd.DataFrame:
+    def get_datatable(self, tag : str, sample_tags : List[str] = None, annotation_tag : str = None, use_sample_tags : bool = False, level : Literal["protein","precursor","ptm_site"] = "protein", ptm_unimod_ids : List[int] = None) -> pd.DataFrame:
         "Returns a table sample indexes as columns and protein tags as index (or feature tags for the ptm_site level)."
 
         if level == "ptm_site":
             if self._ptm_sites is None:
                 raise NotImplementedError("The ptm_site level requires the ptm_sites database class.")
-            frame, _ = self._ptm_sites.collapse(submission_tag=tag, aggregation="sum", sample_tags=sample_tags, use_sample_tags=use_sample_tags)
+            frame, _ = self._ptm_sites.collapse(submission_tag=tag, aggregation="sum", sample_tags=sample_tags, use_sample_tags=use_sample_tags, unimod_ids=ptm_unimod_ids)
             if len(frame) == 0:
                 return pd.DataFrame()
             if use_sample_tags:

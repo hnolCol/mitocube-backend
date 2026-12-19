@@ -421,7 +421,8 @@ class DatabaseABC(ABC):
                       annotation_tag : str = None, 
                       sample_tags : List[str] = None,
                       use_sample_tags: bool = False, 
-                      level : Literal["protein","precursor","ptm_site"] = "protein") -> pd.DataFrame:
+                      level : Literal["protein","precursor","ptm_site"] = "protein",
+                      ptm_unimod_ids : List[int] = None) -> pd.DataFrame:
         """Returns the quantitative matrix containing the 
         features as tags (index) an the quant values in wide format
         columns indicate sample indices and rows features. Values in
@@ -446,9 +447,9 @@ class DatabaseABC(ABC):
         pd.DataFrame
             _description_
         """
-        cache_key = db_cache_runtime.make_cache_key(key_data = ["db.database.get_datatable",tag,annotation_tag if annotation_tag is not None else "", ",".join(sample_tags) if sample_tags is not None and len(sample_tags) > 0 else "", str(use_sample_tags), level])    
+        cache_key = db_cache_runtime.make_cache_key(key_data = ["db.database.get_datatable",tag,annotation_tag if annotation_tag is not None else "", ",".join(sample_tags) if sample_tags is not None and len(sample_tags) > 0 else "", str(use_sample_tags), level, ",".join(str(u) for u in ptm_unimod_ids) if ptm_unimod_ids is not None else ""])    
         datatable = db_cache_runtime.get_or_compute(cache_key = cache_key,
-                                        compute_fn = lambda : self.datasets.get_datatable(tag = tag, annotation_tag = annotation_tag, sample_tags = sample_tags, use_sample_tags=use_sample_tags, level=level),
+                                        compute_fn = lambda : self.datasets.get_datatable(tag = tag, annotation_tag = annotation_tag, sample_tags = sample_tags, use_sample_tags=use_sample_tags, level=level, ptm_unimod_ids = ptm_unimod_ids),
                                         cache_time = timedelta(hours = 12))
         return datatable
         

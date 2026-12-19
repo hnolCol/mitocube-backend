@@ -112,3 +112,39 @@ def test_unmodified_precursor_paths_unaffected():
     frame, metadata = ptm_sites.collapse("sub1")
     assert frame.empty
     assert metadata == []
+
+
+def test_collapse_unimod_filter_is_applied_to_both_queries():
+    """The unimod_ids filter must reach both collapse queries so a phospho-only
+    analysis is not mixed with e.g. methionine oxidation sites."""
+    single = [
+        {"feature_tag": "P1_S10_PHOSPHO", "protein_group_tag": "pg1", "modification": "PHOSPHO",
+         "sample_tag": "s1", "sample_index": 1, "value": 10.0, "precursor_tag": "AAA.2_S5:21"},
+    ]
+    ptm_sites, driver = _make_ptm_sites(single, [])
+
+    class CapturingDriver(FakeDriver):
+        def __init__(self, results):
+            super().__init__(results)
+            self.params = []
+
+        def execute_query(self, query, routing_="r", result_transformer_=None, **params):
+            self.queries.append(query)
+            self.params.append(params)
+            return self.results.pop(0)
+
+    driver = CapturingDriver(results=[single, []])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+    frame, metadata = ptm_sites.collapse("sub1", unimod_ids=[21])
+
+    assert len(driver.queries) == 2
+    for query, params in zip(driver.queries, driver.params):
+        assert "m.unimod_id IN $unimod_ids" in query, "the filter clause must be in both queries"
+        assert params["unimod_ids"] == [21]
+
+    # without a filter the parameter must be None so all modifications are kept
+    driver = CapturingDriver(results=[single, []])
+    ptm_sites = Neo4JPTMSites(driver=driver, samples=None)
+    ptm_sites.collapse("sub1")
+    for query, params in zip(driver.queries, driver.params):
+        assert params["unimod_ids"] is None

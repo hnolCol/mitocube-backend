@@ -104,7 +104,7 @@ class PTMSitesABC(ABC):
         """
 
     @abstractmethod
-    def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True) -> tuple:
+    def collapse(self, submission_tag : str, aggregation : str = "sum", sample_tags : List[str] = None, use_sample_tags : bool = True, unimod_ids : List[int] = None) -> tuple:
         """
         Collapses the modified precursor quantifications of a submission to site level features.
 
@@ -117,6 +117,9 @@ class PTMSitesABC(ABC):
         (no NaN is written; missing values are the non-existence of the [:QUANTIFIED] link).
 
         Multiple supporting precursors are aggregated by sum (default) or mean.
+        When unimod_ids is given, only features of these modifications (UniMod ids) are
+        returned, so e.g. a phospho-only analysis is not mixed with oxidation sites.
+        None (default) keeps all modifications.
 
         Returns
         -------

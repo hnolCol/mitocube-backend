@@ -16,7 +16,7 @@ router = APIRouter(dependencies=[Depends(get_user_from_token)],
 
 
 @router.get("/{submission_tag}/sites")
-def get_collapsed_sites(submission_tag : str, aggregation : Literal["sum","mean"] = "sum", sample_tags : str = None, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:
+def get_collapsed_sites(submission_tag : str, aggregation : Literal["sum","mean"] = "sum", sample_tags : str = None, unimod_ids : str = None, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> Dict:
     """
     Returns the PTM site level features of a submission collapsed from the modified precursor
     quantifications. Single sites are quantified from their uniquely assignable supporting
@@ -39,10 +39,17 @@ def get_collapsed_sites(submission_tag : str, aggregation : Literal["sum","mean"
         if len(parsed_sample_tags) == 0:
             parsed_sample_tags = None
 
-    frame, metadata = db.ptm_sites.collapse(submission_tag = submission_tag, aggregation = aggregation, sample_tags = parsed_sample_tags, use_sample_tags = True)
+    parsed_unimod_ids : Optional[List[int]] = None
+    if unimod_ids is not None:
+        parsed_unimod_ids = [int(unimod_id.strip()) for unimod_id in unimod_ids.replace(",", ";").split(";") if unimod_id.strip()]
+        if len(parsed_unimod_ids) == 0:
+            parsed_unimod_ids = None
+
+    frame, metadata = db.ptm_sites.collapse(submission_tag = submission_tag, aggregation = aggregation, sample_tags = parsed_sample_tags, use_sample_tags = True, unimod_ids = parsed_unimod_ids)
     return {
         "aggregation" : aggregation,
         "submission_tag" : submission_tag,
+        "unimod_ids" : parsed_unimod_ids,
         "features" : metadata,
         "values" : frame.to_dict(orient = "records"),
     }
