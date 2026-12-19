@@ -112,14 +112,35 @@ class TestInsertUpdateValidation:
         write_calls = [q for q, _ in driver.calls if "MERGE" in q or "UNWIND" in q]
         assert len(write_calls) > 0
 
-    def test_update_rejects_required_trait_of_non_parent_before_deleting_relations(self):
+    def test_update_drops_required_trait_of_non_parent(self):
         driver = FakeDriver(OWNERS, attribute_exists=True)
         attrs = Neo4JAttributes(driver)
-        with pytest.raises(ValueError, match="not traits of any of the parent"):
-            attrs.update(tag="att_concentration", text="Concentration",
-                         parents=["att_treatment"], required_trait_tags=["att_compound:dmso"])
-        # validation must run before the relationship delete, so a rejected update keeps the old state
-        assert not any("DELETE" in q for q, _ in driver.calls)
+        ok = attrs.update(tag="att_concentration", text="Concentration",
+                          parents=["att_treatment"], required_trait_tags=["att_compound:dmso", "att_treatment:heat"])
+        assert ok is True
+        upsert_calls = [(q, kw) for q, kw in driver.calls if "MERGE" in q]
+        assert len(upsert_calls) > 0
+        _, params = upsert_calls[0]
+        assert params["required_trait_tags"] == ["att_treatment:heat"]
+
+    def test_update_drops_all_required_traits_when_last_parent_is_removed(self):
+        driver = FakeDriver(OWNERS, attribute_exists=True)
+        attrs = Neo4JAttributes(driver)
+        ok = attrs.update(tag="att_concentration", text="Concentration",
+                          parents=[], required_trait_tags=["att_compound:dmso"])
+        assert ok is True
+        upsert_calls = [(q, kw) for q, kw in driver.calls if "MERGE" in q]
+        _, params = upsert_calls[0]
+        assert params["required_trait_tags"] == []
+
+    def test_update_delete_query_removes_incoming_parent_edges(self):
+        driver = FakeDriver(OWNERS, attribute_exists=True)
+        attrs = Neo4JAttributes(driver)
+        attrs.update(tag="att_concentration", text="Concentration", parents=["att_compound"])
+        delete_queries = [q for q, _ in driver.calls if "DELETE" in q]
+        assert len(delete_queries) == 1
+        assert "OPTIONAL MATCH (a)<-[r4:IS_CHILD]-(parent:Attribute)" in delete_queries[0]
+        assert "DELETE r, r1, r2, r3, r4" in delete_queries[0]
 
     def test_update_accepts_multiple_parents_with_mixed_required_traits(self):
         driver = FakeDriver(OWNERS, attribute_exists=True)
