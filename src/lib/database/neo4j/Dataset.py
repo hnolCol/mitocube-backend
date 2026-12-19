@@ -19,10 +19,11 @@ def transform_query_result(result):
 
 class Neo4JDataset(DatasetABC):
     
-    def __init__(self, driver : Driver, meta : MetaABC) -> None:
+    def __init__(self, driver : Driver, meta : MetaABC, ptm_sites = None) -> None:
         
         self._driver = driver
         self.meta = meta 
+        self._ptm_sites = ptm_sites
         self.factory = Neo4JFactory(driver)
     
     def exists(self, tag : str) -> bool:
@@ -223,10 +224,19 @@ class Neo4JDataset(DatasetABC):
         
     
     
-    def get_datatable(self, tag : str, sample_tags : List[str] = None, annotation_tag : str = None, use_sample_tags : bool = False, level : Literal["protein","precursor"] = "protein") -> pd.DataFrame:
-        "Returns a table sample indexes as columns and protein tags as index."
+    def get_datatable(self, tag : str, sample_tags : List[str] = None, annotation_tag : str = None, use_sample_tags : bool = False, level : Literal["protein","precursor","ptm_site"] = "protein", ptm_unimod_ids : List[int] = None) -> pd.DataFrame:
+        "Returns a table sample indexes as columns and protein tags as index (or feature tags for the ptm_site level)."
 
-        
+        if level == "ptm_site":
+            if self._ptm_sites is None:
+                raise NotImplementedError("The ptm_site level requires the ptm_sites database class.")
+            frame, _ = self._ptm_sites.collapse(submission_tag=tag, aggregation="sum", sample_tags=sample_tags, use_sample_tags=use_sample_tags, unimod_ids=ptm_unimod_ids)
+            if len(frame) == 0:
+                return pd.DataFrame()
+            if use_sample_tags:
+                return frame.pivot(index="feature_tag", columns="sample_tag", values="value").astype(float)
+            return frame.pivot(index="feature_tag", columns="sample_index", values="value").astype(float)
+
         if annotation_tag is None:
             query = (
             "MATCH (submission:Submission {tag : $tag})-[:HAS_SAMPLE]->(sample:Sample)-[r:QUANTIFIED]->(pg:ProteinGroup) "

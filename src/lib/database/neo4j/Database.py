@@ -54,6 +54,7 @@ from lib.database.neo4j.PATs import Neo4JPATs
 from lib.database.neo4j.Sequences import Neo4JSequences
 from lib.database.neo4j.SampleProcessingStates import Neo4JSampleProcessingStates
 from lib.database.neo4j.States import Neo4JStates
+from lib.database.neo4j.Modifications import Neo4JModifications
 import pandas as pd 
 class MCNeo4JDatabase(DatabaseABC):
     
@@ -100,6 +101,7 @@ class MCNeo4JDatabase(DatabaseABC):
         self.peptides = Neo4JPeptides(driver = self.connection.driver, samples=self.samples)
         self.precursors = Neo4JPrecursors(driver = self.connection.driver, samples=self.samples)
         self.ptm_sites = Neo4JPTMSites(driver = self.connection.driver, samples=self.samples, protein_groups=self.protein_groups, precursors=self.precursors)
+        self.datasets._ptm_sites = self.ptm_sites
         self.maintenance_procedures = Neo4JMaintenanceProcedure(driver=self.connection.driver)
         self.maintenance_events = Neo4JMaintenanceEvent(driver = self.connection.driver)
         self.external_service = Neo4JExternalServices(driver=self.connection.driver)
@@ -125,6 +127,7 @@ class MCNeo4JDatabase(DatabaseABC):
         self.sequences = Neo4JSequences(driver = self.connection.driver)
         self.sample_processing_states = Neo4JSampleProcessingStates(driver = self.connection.driver)
         self.states = Neo4JStates(driver = self.connection.driver)
+        self.modifications = Neo4JModifications(driver = self.connection.driver, attributes = self.attributes)
         #checks if all is correctly defined 
         self.__create_fulltext_search()
         super(MCNeo4JDatabase, self).__init__()

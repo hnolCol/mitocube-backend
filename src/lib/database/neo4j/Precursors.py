@@ -5,7 +5,19 @@ import pandas as pd
 from lib.database.abstract.Precursors import PrecursorsABC
 from lib.database.abstract.Samples import SamplesABC
 from lib.database.abstract.Cache import CacheABC
-from config.models.precursors import PrecursorInsertModel, PrecursorResponseModel
+from config.models.precursors import PrecursorInsertModel, PrecursorResponseModel, parse_modification_strings, validate_modification_sites, derive_precursor_tag
+
+
+def _normalize_modifications_cell(cell) -> List[str]:
+    """Normalizes a 'modifications' cell of a quantification upload to a list of modification
+    strings. Accepts None, a single string, a ';'-separated string ('S4:21;T8:21') or a list."""
+    if cell is None or (isinstance(cell, float) and pd.isna(cell)):
+        return []
+    if isinstance(cell, str):
+        return [part.strip() for part in cell.split(';') if part.strip()]
+    if isinstance(cell, (list, tuple)):
+        return [str(part).strip() for part in cell if str(part).strip()]
+    raise ValueError(f"Cannot interpret the modifications cell '{cell}'.")
 
 
 class Neo4JPrecursors(PrecursorsABC):
@@ -136,9 +148,10 @@ class Neo4JPrecursors(PrecursorsABC):
             "MATCH (p:Precursor {tag : $tag})<-[:HAS_PRECURSOR]-(pg:ProteinGroup) "
             "WITH p, collect(pg.tag) as protein_group_tags "
             "WITH p, protein_group_tags, EXISTS {(p)<-[:QUANTIFIED]-(s:Sample)} as quantified, "
-            "[(pg:ProteinGroup)-[:HAS_PRECURSOR]->(p) | [pg.tag, count {(pg)-[:HAS_PROTEINS]->(:Protein)}]][..] as pg_sizes "
+            "[(pg:ProteinGroup)-[:HAS_PRECURSOR]->(p) | [pg.tag, count {(pg)-[:HAS_PROTEINS]->(:Protein)}]][..] as pg_sizes, "
+            "[(p)-[c:CARRIES]->(m:Modification) | c.residue + toString(c.position) + ':' + toString(m.unimod_id)] as modifications "
             "RETURN p.tag as tag, p.sequence as sequence, p.charge as charge, p.mz as mz, p.im as im, "
-            "protein_group_tags, quantified, pg_sizes"
+            "protein_group_tags, quantified, pg_sizes, modifications"
         )
 
         r = self._driver.execute_query(query, tag=tag, routing_="r", result_transformer_=Result.data)
@@ -300,10 +313,31 @@ class Neo4JPrecursors(PrecursorsABC):
         r = self._driver.execute_query(query, precursor_tag=precursor_tag, peptide_sequence=peptide_sequence, charge=charge, mz=mz, im=im, protein_group_tags=protein_group_tags, routing_="w", result_transformer_=Result.value)
         return r[0]
 
+    def _check_modification_unimod_ids(self, unimod_ids: List[int]) -> None:
+        """Raises ValueError if any of the UniMod ids does not exist as a Modification node.
+        Modifications are referenced by UniMod id, so unknown ids would silently create
+        precursors without their [:CARRIES] edges."""
+        if not unimod_ids:
+            return
+        existing = self._driver.execute_query(
+            "MATCH (m:Modification:Trait) WHERE m.unimod_id IN $unimod_ids RETURN DISTINCT m.unimod_id",
+            unimod_ids=list(set(unimod_ids)),
+            routing_="r",
+            result_transformer_=Result.value,
+        )
+        missing = sorted(set(unimod_ids) - set(existing))
+        if missing:
+            raise ValueError(
+                f"No Modification with UniMod id(s) {missing} exists. "
+                "Insert the modifications first (e.g. via /api/modifications)."
+            )
+
     def bulk_insert(self, precursors: List[PrecursorInsertModel], batch_size: int = 1000, transaction_batch_size: int = 400) -> int:
         """Bulk inserts a list of precursors into the database. The precursor tags are derived from the
-        peptide sequence and the charge state (sequence.charge). The precursors are connected
-        to their respective protein groups. Precursors that already exist are merged.
+        peptide sequence, the charge state and the modification sites (sequence.charge[_residue+position:unimod_id]*).
+        The precursors are connected to their respective protein groups and modified precursors are
+        connected to their Modification nodes (:Modification:Trait) via [:CARRIES] edges that carry the
+        position and the residue. Precursors that already exist are merged.
 
         The input is chunked on the client side (batch_size) and each chunk is inserted using a
         CALL { ... } IN TRANSACTIONS subquery so that Neo4J commits the insert in smaller
@@ -323,13 +357,27 @@ class Neo4JPrecursors(PrecursorsABC):
         -------
         int
             The number of inserted precursors.
+
+        Raises
+        ------
+        ValueError
+            If a referenced UniMod id does not exist as a Modification node.
         """
+        self._check_modification_unimod_ids([
+            site.unimod_id
+            for precursor in precursors
+            for site in parse_modification_strings(precursor.modifications)
+        ])
         precursors_data = [p.model_dump() for p in precursors]
+        for precursor_data in precursors_data:
+            precursor_data["modifications"] = [
+                site.model_dump() for site in parse_modification_strings(precursor_data["modifications"])
+            ]
         total = 0
         query = f"""
         CALL () {{
             UNWIND $precursors as precursor
-            MERGE (p:Precursor {{tag: precursor.sequence + '.' + toString(precursor.charge)}})
+            MERGE (p:Precursor {{tag: precursor.tag}})
             SET p.sequence = precursor.sequence, p.charge = precursor.charge, p.created_at = timestamp()
             SET p.mz = CASE WHEN precursor.mz IS NOT NULL THEN precursor.mz ELSE p.mz END,
                 p.im = CASE WHEN precursor.im IS NOT NULL THEN precursor.im ELSE p.im END
@@ -342,6 +390,18 @@ class Neo4JPrecursors(PrecursorsABC):
         }} IN TRANSACTIONS OF {transaction_batch_size} ROWS
         RETURN sum(created) AS total
         """
+        carries_query = f"""
+        CALL () {{
+            UNWIND $precursors as precursor
+            MATCH (p:Precursor {{tag: precursor.tag}})
+            UNWIND precursor.modifications as mod
+            MATCH (m:Modification:Trait {{unimod_id: mod.unimod_id}})
+            MERGE (p)-[c:CARRIES]->(m)
+            SET c.position = mod.position, c.residue = mod.residue, c.created_at = timestamp()
+            RETURN count(c) AS created
+        }} IN TRANSACTIONS OF {transaction_batch_size} ROWS
+        RETURN sum(created) AS total
+        """
         with self._driver.session() as session:
             for i in range(0, len(precursors_data), batch_size):
                 batch = precursors_data[i:i+batch_size]
@@ -351,6 +411,10 @@ class Neo4JPrecursors(PrecursorsABC):
                 )
                 record = result.single()
                 total += record["total"] if record else 0
+                session.run(
+                    carries_query,
+                    precursors=batch
+                )
         return total
 
     def is_quantified(self, precursor_tag: str) -> bool:
@@ -403,7 +467,12 @@ class Neo4JPrecursors(PrecursorsABC):
         """
         if not all(column in quantification_data.columns for column in ['tag', 'value']):
             raise ValueError("DataFrame must contain 'tag' and 'value' columns.")
-        quantification_data = quantification_data.dropna()
+        quantification_data = quantification_data.copy()
+        if 'modifications' in quantification_data.columns:
+            quantification_data['modifications'] = quantification_data['modifications'].apply(_normalize_modifications_cell)
+        else:
+            quantification_data['modifications'] = [[] for _ in range(len(quantification_data))]
+        quantification_data = quantification_data.dropna(subset=['tag', 'value'])
 
         if quantification_data.empty:
             return 0
@@ -413,6 +482,13 @@ class Neo4JPrecursors(PrecursorsABC):
         sample_tag = self._samples._get_sample_tag(sample_tag, submission_tag)
         if not self._samples.exists(tag=sample_tag):
             raise ValueError(f"Sample with tag {sample_tag} does not exist.")
+
+        modified_mask = quantification_data['modifications'].apply(lambda mods: len(mods) > 0)
+        if modified_mask.any():
+            modified_rows = quantification_data[modified_mask].copy()
+            self._upsert_modified_precursors(modified_rows)
+            # the quantification query matches precursors by tag, so the derived tags replace the provided ones
+            quantification_data.loc[modified_mask, 'tag'] = modified_rows['tag'].values
 
         query = (
             "MATCH (s:Submission {tag: $submission_tag})-[:HAS_SAMPLE]->(sample:Sample {tag: $sample_tag}) "
@@ -426,7 +502,61 @@ class Neo4JPrecursors(PrecursorsABC):
         r = self._driver.execute_query(query,
                                        submission_tag=submission_tag,
                                        sample_tag=sample_tag,
-                                       quantification_data=quantification_data.to_dict(orient="records"),
+                                       quantification_data=quantification_data.drop(columns=['modifications']).to_dict(orient="records"),
                                        routing_="w",
                                        result_transformer_=Result.value)
         return r[0] if len(r) > 0 else 0
+
+    def _upsert_modified_precursors(self, modified_rows: pd.DataFrame) -> None:
+        """Upserts the modified precursors of a quantification upload before the quantification
+        is inserted: merges the Precursor node (tag derived from sequence, charge and modification
+        sites), creates the [:CARRIES] edges to the Modification nodes (:Modification:Trait) and
+        optionally links the protein group given in the 'protein_group_tag' column via [:HAS_PRECURSOR].
+        Requires the columns 'sequence' and 'charge' on the modified rows. Raises ValueError if a
+        modification string is invalid, the residue does not match the sequence, a referenced UniMod
+        id does not exist or the sequence/charge is missing."""
+        missing_columns = [column for column in ['sequence', 'charge'] if column not in modified_rows.columns]
+        if missing_columns:
+            raise ValueError(f"Modified precursor rows require the columns {missing_columns} so the tag and the [:CARRIES] edges can be derived.")
+
+        records = []
+        for _, row in modified_rows.iterrows():
+            sequence = str(row['sequence']).strip().upper()
+            sites = parse_modification_strings(row['modifications'])
+            validate_modification_sites(sequence, sites)
+            records.append({
+                'tag': derive_precursor_tag(sequence, row['charge'], sites),
+                'sequence': sequence,
+                'charge': int(row['charge']),
+                'mz': row.get('mz') if 'mz' in modified_rows.columns and pd.notna(row.get('mz')) else None,
+                'im': row.get('im') if 'im' in modified_rows.columns and pd.notna(row.get('im')) else None,
+                'protein_group_tag': row.get('protein_group_tag') if 'protein_group_tag' in modified_rows.columns and pd.notna(row.get('protein_group_tag')) else None,
+                'modifications': [site.model_dump() for site in sites],
+            })
+
+        self._check_modification_unimod_ids([
+            record_mod['unimod_id']
+            for record in records
+            for record_mod in record['modifications']
+        ])
+        modified_rows.loc[:, 'tag'] = [record['tag'] for record in records]
+
+        query = (
+            "UNWIND $records as rec "
+            "MERGE (p:Precursor {tag: rec.tag}) "
+            "SET p.sequence = rec.sequence, p.charge = rec.charge, p.created_at = timestamp() "
+            "SET p.mz = CASE WHEN rec.mz IS NOT NULL THEN rec.mz ELSE p.mz END, "
+            "    p.im = CASE WHEN rec.im IS NOT NULL THEN rec.im ELSE p.im END "
+            "WITH p, rec "
+            "UNWIND rec.modifications as mod "
+            "MATCH (m:Modification:Trait {unimod_id: mod.unimod_id}) "
+            "MERGE (p)-[c:CARRIES]->(m) "
+            "SET c.position = mod.position, c.residue = mod.residue, c.created_at = timestamp() "
+            "WITH DISTINCT p, rec "
+            "OPTIONAL MATCH (pg:ProteinGroup {tag: rec.protein_group_tag}) "
+            "FOREACH (_ IN CASE WHEN pg IS NOT NULL THEN [1] ELSE [] END | "
+            "    MERGE (p)<-[h:HAS_PRECURSOR]-(pg) "
+            "    SET h.created_at = timestamp()) "
+            "RETURN count(p)"
+        )
+        self._driver.execute_query(query, records=records, routing_="w", result_transformer_=Result.value)

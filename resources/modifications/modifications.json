@@ -1,0 +1,128 @@
+{
+    "attribute_tag": "att_peptide_modification",
+    "modifications": [
+        {
+            "value": "acetyl",
+            "text": "Acetyl",
+            "description": "Acetylation, the addition of an acetyl group (UniMod 1).",
+            "priority": 500,
+            "unimod_id": 1,
+            "mass_shift": 42.010565,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "ac"
+        },
+        {
+            "value": "carbamidomethyl",
+            "text": "Carbamidomethyl",
+            "description": "Carbamidomethylation, the addition of a carbamidomethyl group (UniMod 4), the standard cysteine alkylation of iodoacetamide treatments.",
+            "priority": 500,
+            "unimod_id": 4,
+            "mass_shift": 57.021464,
+            "amino_acids": [
+                "C"
+            ],
+            "prefix": "cam"
+        },
+        {
+            "value": "deamidated",
+            "text": "Deamidated",
+            "description": "Deamidation of asparagine or glutamine (UniMod 7), a common non-enzymatic modification.",
+            "priority": 500,
+            "unimod_id": 7,
+            "mass_shift": 0.984016,
+            "amino_acids": [
+                "N",
+                "Q"
+            ],
+            "prefix": "d"
+        },
+        {
+            "value": "phospho",
+            "text": "Phospho",
+            "description": "Phosphorylation, the addition of a phosphate group (UniMod 21).",
+            "priority": 600,
+            "unimod_id": 21,
+            "mass_shift": 79.966331,
+            "amino_acids": [
+                "S",
+                "T",
+                "Y"
+            ],
+            "prefix": "p"
+        },
+        {
+            "value": "oxidation",
+            "text": "Oxidation",
+            "description": "Oxidation, typically of methionine (UniMod 35), a common artifact of sample handling.",
+            "priority": 500,
+            "unimod_id": 35,
+            "mass_shift": 15.994915,
+            "amino_acids": [
+                "M"
+            ],
+            "prefix": "o"
+        },
+        {
+            "value": "methyl",
+            "text": "Methyl",
+            "description": "Methylation, the addition of a methyl group (UniMod 34).",
+            "priority": 500,
+            "unimod_id": 34,
+            "mass_shift": 14.01565,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "me"
+        },
+        {
+            "value": "dimethyl",
+            "text": "Dimethyl",
+            "description": "Dimethylation, the addition of two methyl groups (UniMod 36).",
+            "priority": 500,
+            "unimod_id": 36,
+            "mass_shift": 28.0313,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "me2"
+        },
+        {
+            "value": "trimethyl",
+            "text": "Trimethyl",
+            "description": "Trimethylation, the addition of three methyl groups (UniMod 37).",
+            "priority": 500,
+            "unimod_id": 37,
+            "mass_shift": 42.04695,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "me3"
+        },
+        {
+            "value": "glygly",
+            "text": "GlyGly",
+            "description": "Ubiquitin remnant, the dipeptide left after trypsin digestion of a ubiquitinated lysine (UniMod 114).",
+            "priority": 500,
+            "unimod_id": 114,
+            "mass_shift": 114.042927,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "gg"
+        },
+        {
+            "value": "succinyl",
+            "text": "Succinyl",
+            "description": "Succinylation, the addition of a succinyl group (UniMod 121).",
+            "priority": 500,
+            "unimod_id": 121,
+            "mass_shift": 101.024229,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "su"
+        }
+    ]
+}
