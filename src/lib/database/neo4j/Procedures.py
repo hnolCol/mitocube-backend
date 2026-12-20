@@ -477,8 +477,31 @@ class Neo4JModularProcedures(ModularProceduresABC):
         module history and can still be marked done."""
         if not self.exists(tag=tag):
             raise ValueError("Modular procedure not found.")
-        if self.get(tag=tag).status == "RETIRED":
+        procedure = self.get(tag=tag)
+        if procedure.status == "RETIRED":
             raise ValueError("This modular procedure is retired and can no longer be assigned to submissions.")
+        # a procedure with a required sample processing state only accepts submissions whose
+        # samples are all currently in that state (the frontend shows these procedures disabled)
+        if procedure.required_sample_state is not None:
+            from config.enums.sample_states import SampleProcessingStatesEnums
+            required_state_tag = int(SampleProcessingStatesEnums[procedure.required_sample_state])
+            wrong_state_samples = self._driver.execute_query(
+                "MATCH (s:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample) "
+                "CALL (sample) { "
+                "    OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+                "    RETURN state.tag AS state_tag ORDER BY r.created_at DESC LIMIT 1 "
+                "} "
+                "WITH sample, state_tag "
+                "WHERE state_tag IS NULL OR state_tag <> $required_state_tag "
+                "RETURN sample.tag as sample_tag, state_tag",
+                routing_="r", submission_tag=submission_tag, required_state_tag=required_state_tag,
+                result_transformer_=Result.data)
+            if len(wrong_state_samples) > 0:
+                raise ValueError(
+                    "Samples not in the sample processing state required by the procedure "
+                    f"({procedure.required_sample_state}): "
+                    + ", ".join(f"{row['sample_tag']} (state {row['state_tag']})"
+                                for row in wrong_state_samples))
         already_linked = self._driver.execute_query(
             "WITH EXISTS {(s:Submission {tag : $submission_tag})-[:IN_PROCEDURE]->(m:ModularProcedure {tag : $tag})} as exists RETURN exists",
             routing_="r", tag=tag, submission_tag=submission_tag, result_transformer_=Result.value)
@@ -909,7 +932,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
                 "UNWIND $sample_tags as sample_tag "
                 "MATCH (sample:Sample {tag : sample_tag}) "
                 "CALL (sample) { "
-                "    MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+                "    OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
                 "    RETURN state.tag AS state_tag ORDER BY r.created_at DESC LIMIT 1 "
                 "} "
                 "WITH sample, sample_tag, state_tag "

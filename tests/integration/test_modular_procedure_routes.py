@@ -81,7 +81,15 @@ class FakeModularProceduresDB:
                 condition_application_tags=["ca-1"], protocol_tags=["protocol-2"],
                 success_submission_state="PROCESSED",
                 success_sample_state="DIGESTED", required_sample_state="LYSED"),
+            "proc-3": ModularProcedureBaseModel(
+                tag="proc-3", title="Cleanup", description="Clean it.",
+                status="PUBLISHED", version=1, lineage_tag="proc-3", content_hash="def456", user_tag="abcdefgh",
+                created_at=3.0, published_at=4.0,
+                condition_application_tags=["ca-1"], protocol_tags=["protocol-2"],
+                required_sample_state="LYSED"),
         }
+        # submission_tag -> {sample_tag: state_tag} mirroring the required_sample_state check of link()
+        self.submission_sample_states = {}
         self.submission_links = {
             "proc-2": [
                 ModularProcedureSubmissionModel(
@@ -275,6 +283,15 @@ class FakeModularProceduresDB:
             raise ValueError("Modular procedure not found.")
         if self.procedures[tag].status == "RETIRED":
             raise ValueError("This modular procedure is retired and can no longer be assigned to submissions.")
+        required_state = self.procedures[tag].required_sample_state
+        if required_state is not None:
+            from config.enums.sample_states import SampleProcessingStatesEnums
+            required_state_tag = int(SampleProcessingStatesEnums[required_state])
+            wrong = sorted(sample_tag for sample_tag, state_tag in self.submission_sample_states.get(submission_tag, {}).items()
+                           if state_tag != required_state_tag)
+            if len(wrong) > 0:
+                raise ValueError("Samples not in the sample processing state required by the procedure "
+                                 f"({required_state}): " + ", ".join(wrong))
         if submission_tag in [link.submission_tag for link in self.submission_links.get(tag, [])]:
             raise ValueError("Submission is already linked to this modular procedure.")
         open_elsewhere = [link.procedure_tag for links in self.submission_procedures.values() for link in links
@@ -717,12 +734,12 @@ class TestModularProcedureRoutes:
     def test_query_procedures(self, client):
         resp = client.get("/api/procedures/q")
         assert resp.status_code == 200
-        assert set(resp.json()) == {"proc-1", "proc-2"}
+        assert set(resp.json()) == {"proc-1", "proc-2", "proc-3"}
 
     def test_query_procedures_by_status(self, client):
         resp = client.get("/api/procedures/q", params={"status": "PUBLISHED"})
         assert resp.status_code == 200
-        assert resp.json() == ["proc-2"]
+        assert resp.json() == ["proc-2", "proc-3"]
 
     def test_get_procedure(self, client):
         resp = client.get("/api/procedures/proc-1")
@@ -1029,7 +1046,7 @@ class TestModularProcedureVersionRoutes:
         client.post("/api/procedures/proc-2/versions")
         resp = client.get("/api/procedures/q", params={"status": "PUBLISHED", "latest_only": True})
         assert resp.status_code == 200
-        assert resp.json() == ["proc-2"]
+        assert resp.json() == ["proc-2", "proc-3"]
 
     def test_standard_user_rejected_on_create_version(self):
         with _make_client(make_user(role=UserRolesEnum.STANDARD)) as c:
@@ -1218,6 +1235,20 @@ class TestModularProcedureExecutionFinishRoutes:
         assert resp.status_code == 400
         client.post("/api/procedures/executions/exec-1/finish", json={"outcome": "SUCCEEDED"})
         resp = client.post("/api/procedures/proc-1/link/subm-1")
+        assert resp.status_code == 200
+
+    def test_link_blocked_by_required_sample_state(self, client):
+        db = self._db(client)
+        db.submission_sample_states["subm-1"] = {"sample-1": 10, "sample-2": 20}
+        resp = client.post("/api/procedures/proc-3/link/subm-1")
+        assert resp.status_code == 400
+        assert "sample processing state" in resp.json()["detail"]
+
+    def test_link_allowed_when_sample_states_match(self, client):
+        db = self._db(client)
+        from config.enums.sample_states import SampleProcessingStatesEnums
+        db.submission_sample_states["subm-9"] = {"sample-1": int(SampleProcessingStatesEnums.LYSED)}
+        resp = client.post("/api/procedures/proc-3/link/subm-9")
         assert resp.status_code == 200
 
     def test_finish_twice_rejected(self, client):
