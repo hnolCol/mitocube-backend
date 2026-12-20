@@ -2919,6 +2919,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
                 "    OPTIONAL MATCH (sm)-[psr:IN_PROCESSING_STATE]->(pst:SampleProcessingState) "
                 "    RETURN pst.tag AS p_tag ORDER BY psr.created_at DESC LIMIT 1 "
                 "} "
+                "WITH sm, p_tag "
                 "WHERE p_tag = $sample_state }"
             )
             params["sample_state"] = sample_state
