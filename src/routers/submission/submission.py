@@ -133,6 +133,7 @@ def get_similar_submissions(tag : str,
 @router.get("/submissions/q")
 def get_submission_by_query(state : str|int = None,
                             min_state : int = None,
+                            sample_state : int = None,
                             search_string : str = None,
                             trait_tags : str = None, 
                             attribute_tag : str = None, 
@@ -222,6 +223,7 @@ def get_submission_by_query(state : str|int = None,
             include_sample_ca = include_sample_ca,
             ca_search_string = ca_search_string,
             protein_tags = APIParamString(param=protein_tags).param,
+            sample_state = sample_state,
             ordered = ordered,
             sort_order = sort_order,
             limit = limit
@@ -1111,6 +1113,7 @@ def check_submission(
 def get_submission_query_count(
     state : str|int = None,
     min_state : int = None,
+    sample_state : int = None,
     search_string : str = None,
     trait_tags : str = None, 
     ca_tags : str = None,
@@ -1151,7 +1154,8 @@ def get_submission_query_count(
         protein_tags = APIParamString(param=protein_tags).param,
         consortium_tags = APIParamString(param=consortium_tags).param,
         include_sample_ca = include_sample_ca,
-        ca_search_string = ca_search_string
+        ca_search_string = ca_search_string,
+        sample_state = sample_state
     )
     
     return {
