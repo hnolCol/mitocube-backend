@@ -343,7 +343,10 @@ class Neo4JModularProcedures(ModularProceduresABC):
                success_submission_state: str = None,
                required_submission_state: str = None,
                success_sample_state: str = None,
-               required_sample_state: str = None) -> bool:
+               required_sample_state: str = None,
+               pubmed_ids: List[str] = None,
+               min_output_wells_per_sample: int = 1,
+               max_output_wells_per_sample: int = None) -> bool:
         "Updates a draft modular procedure. Published procedures are immutable."
         if not self.exists(tag=tag):
             raise ValueError("Modular procedure not found.")
@@ -357,6 +360,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
         self._validate_sample_processing_state(success_sample_state)
         self._validate_sample_processing_state(required_sample_state)
         self._validate_plate_constraint_texts(plate_constraints)
+        self._validate_sample_multiplicity(min_output_wells_per_sample, max_output_wells_per_sample)
 
         query = (
             "MATCH (m:ModularProcedure {tag : $tag}) "

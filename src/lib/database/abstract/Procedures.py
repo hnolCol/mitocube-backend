@@ -68,7 +68,12 @@ class ModularProceduresABC(ABC):
                input_attribute_tags: List[str] = None,
                output_attribute_tags: List[str] = None,
                success_submission_state: str = None,
-               required_submission_state: str = None) -> bool:
+               required_submission_state: str = None,
+               success_sample_state: str = None,
+               required_sample_state: str = None,
+               pubmed_ids: List[str] = None,
+               min_output_wells_per_sample: int = 1,
+               max_output_wells_per_sample: int = None) -> bool:
         """Updates a draft modular procedure. Condition application trees are resolved
         to tags like on insert.
         Raises a ValueError if the procedure does not exist or is published
