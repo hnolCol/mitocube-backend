@@ -188,6 +188,15 @@ class ModularProceduresABC(ABC):
         and a ValueError if it is not a draft or the validation fails."""
 
     @abstractmethod
+    @abstractmethod
+    def delete(self, tag: str) -> bool:
+        """Deletes a DRAFT modular procedure (and only a draft) with all its relationships:
+        drafts are setup work, not recorded history. Published and retired procedures are
+        immutable and can never be deleted (they keep the module history of submissions and
+        the reproducibility of executions). Raises a KeyError if the procedure does not
+        exist and a ValueError if it is not a draft."""
+
+    @abstractmethod
     def delete_execution_draft(self, execution_tag: str, user_tag: str):
         """Deletes a DRAFT execution (and only a draft): drafts are setup work, not
         recorded history. Raises a KeyError if the execution does not exist and a

@@ -177,6 +177,15 @@ class FakeModularProceduresDB:
         self.procedures[tag] = procedure.model_copy(update={"status": "RETIRED"})
         return self.procedures[tag]
 
+    def delete(self, tag):
+        if tag not in self.procedures:
+            raise KeyError("Modular procedure not found.")
+        if self.procedures[tag].status != "DRAFT":
+            raise ValueError("Only draft modular procedures can be deleted - "
+                             "published and retired procedures are kept forever for reproducibility.")
+        del self.procedures[tag]
+        return True
+
     def get_versions(self, tag):
         procedure = self.get(tag)
         return [t for t, p in sorted(self.procedures.items(), key=lambda kv: kv[1].version)
@@ -888,6 +897,27 @@ class TestModularProcedureRetirement:
         client.post("/api/procedures/proc-2/retire")
         resp = client.post("/api/procedures/proc-2/versions")
         assert resp.status_code == 400
+
+    def test_delete_draft(self, client):
+        resp = client.delete("/api/procedures/proc-1")
+        assert resp.status_code == 200
+        assert resp.json() is True
+        resp = client.get("/api/procedures/proc-1")
+        assert resp.status_code == 404
+
+    def test_delete_published_rejected(self, client):
+        resp = client.delete("/api/procedures/proc-2")
+        assert resp.status_code == 400
+        assert "draft" in resp.json()["detail"]
+
+    def test_delete_missing_404(self, client):
+        resp = client.delete("/api/procedures/no-such-procedure")
+        assert resp.status_code == 404
+
+    def test_standard_user_rejected_on_delete(self):
+        with _make_client(make_user(role=UserRolesEnum.STANDARD)) as c:
+            resp = c.delete("/api/procedures/proc-1")
+            assert resp.status_code == 403
 
     def test_retired_procedures_visible_in_queries(self, client):
         client.post("/api/procedures/proc-2/retire")

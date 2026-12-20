@@ -325,6 +325,30 @@ class Neo4JModularProcedures(ModularProceduresABC):
 
         return self.get(tag=new_tag)
 
+    def delete(self, tag: str) -> bool:
+        """Deletes a DRAFT modular procedure (and only a draft) with all its relationships
+        (condition applications, protocols, declared attributes, the created-by link and the
+        version lineage link). Published and retired procedures are immutable history and
+        can never be deleted."""
+        if not self.exists(tag=tag):
+            raise KeyError("Modular procedure not found.")
+        if self.get(tag=tag).status != "DRAFT":
+            raise ValueError("Only draft modular procedures can be deleted - "
+                             "published and retired procedures are kept forever for reproducibility.")
+        r = self._driver.execute_query(
+            "MATCH (m:ModularProcedure {tag : $tag}) "
+            "OPTIONAL MATCH (sub:Submission)-[:IN_PROCEDURE]->(m) "
+            "WITH m, count(sub) as n_subs "
+            "WHERE n_subs = 0 "
+            "DETACH DELETE m "
+            "RETURN n_subs",
+            routing_="w", tag=tag, result_transformer_=Result.value)
+        if len(r) > 0:
+            return True
+        # a draft cannot be linked to submissions (linking requires a published procedure),
+        # but if it ever were, refuse to delete it instead of orphaning the link history
+        raise ValueError("Modular procedure is linked to submissions and cannot be deleted.")
+
     def get_versions(self, tag: str) -> List[str]:
         "Returns the tags of all versions in the lineage of the given procedure, oldest first."
         procedure = self.get(tag=tag)
