@@ -298,6 +298,8 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "output_plate_type": parent.output_plate_type,
             "success_submission_state": parent.success_submission_state,
             "required_submission_state": parent.required_submission_state,
+            "success_sample_state": parent.success_sample_state,
+            "required_sample_state": parent.required_sample_state,
             "pubmed_ids": list(parent.pubmed_ids or []),
             "min_output_wells_per_sample": parent.min_output_wells_per_sample if parent.min_output_wells_per_sample is not None else 1,
             "max_output_wells_per_sample": parent.max_output_wells_per_sample,
@@ -323,6 +325,30 @@ class Neo4JModularProcedures(ModularProceduresABC):
 
         return self.get(tag=new_tag)
 
+    def delete(self, tag: str) -> bool:
+        """Deletes a DRAFT modular procedure (and only a draft) with all its relationships
+        (condition applications, protocols, declared attributes, the created-by link and the
+        version lineage link). Published and retired procedures are immutable history and
+        can never be deleted."""
+        if not self.exists(tag=tag):
+            raise KeyError("Modular procedure not found.")
+        if self.get(tag=tag).status != "DRAFT":
+            raise ValueError("Only draft modular procedures can be deleted - "
+                             "published and retired procedures are kept forever for reproducibility.")
+        r = self._driver.execute_query(
+            "MATCH (m:ModularProcedure {tag : $tag}) "
+            "OPTIONAL MATCH (sub:Submission)-[:IN_PROCEDURE]->(m) "
+            "WITH m, count(sub) as n_subs "
+            "WHERE n_subs = 0 "
+            "DETACH DELETE m "
+            "RETURN n_subs",
+            routing_="w", tag=tag, result_transformer_=Result.value)
+        if len(r) > 0:
+            return True
+        # a draft cannot be linked to submissions (linking requires a published procedure),
+        # but if it ever were, refuse to delete it instead of orphaning the link history
+        raise ValueError("Modular procedure is linked to submissions and cannot be deleted.")
+
     def get_versions(self, tag: str) -> List[str]:
         "Returns the tags of all versions in the lineage of the given procedure, oldest first."
         procedure = self.get(tag=tag)
@@ -341,7 +367,10 @@ class Neo4JModularProcedures(ModularProceduresABC):
                success_submission_state: str = None,
                required_submission_state: str = None,
                success_sample_state: str = None,
-               required_sample_state: str = None) -> bool:
+               required_sample_state: str = None,
+               pubmed_ids: List[str] = None,
+               min_output_wells_per_sample: int = 1,
+               max_output_wells_per_sample: int = None) -> bool:
         "Updates a draft modular procedure. Published procedures are immutable."
         if not self.exists(tag=tag):
             raise ValueError("Modular procedure not found.")
@@ -355,6 +384,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
         self._validate_sample_processing_state(success_sample_state)
         self._validate_sample_processing_state(required_sample_state)
         self._validate_plate_constraint_texts(plate_constraints)
+        self._validate_sample_multiplicity(min_output_wells_per_sample, max_output_wells_per_sample)
 
         query = (
             "MATCH (m:ModularProcedure {tag : $tag}) "
@@ -471,8 +501,31 @@ class Neo4JModularProcedures(ModularProceduresABC):
         module history and can still be marked done."""
         if not self.exists(tag=tag):
             raise ValueError("Modular procedure not found.")
-        if self.get(tag=tag).status == "RETIRED":
+        procedure = self.get(tag=tag)
+        if procedure.status == "RETIRED":
             raise ValueError("This modular procedure is retired and can no longer be assigned to submissions.")
+        # a procedure with a required sample processing state only accepts submissions whose
+        # samples are all currently in that state (the frontend shows these procedures disabled)
+        if procedure.required_sample_state is not None:
+            from config.enums.sample_states import SampleProcessingStatesEnums
+            required_state_tag = int(SampleProcessingStatesEnums[procedure.required_sample_state])
+            wrong_state_samples = self._driver.execute_query(
+                "MATCH (s:Submission {tag : $submission_tag})-[:HAS_SAMPLE]->(sample:Sample) "
+                "CALL (sample) { "
+                "    OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+                "    RETURN state.tag AS state_tag ORDER BY r.created_at DESC LIMIT 1 "
+                "} "
+                "WITH sample, state_tag "
+                "WHERE state_tag IS NULL OR state_tag <> $required_state_tag "
+                "RETURN sample.tag as sample_tag, state_tag",
+                routing_="r", submission_tag=submission_tag, required_state_tag=required_state_tag,
+                result_transformer_=Result.data)
+            if len(wrong_state_samples) > 0:
+                raise ValueError(
+                    "Samples not in the sample processing state required by the procedure "
+                    f"({procedure.required_sample_state}): "
+                    + ", ".join(f"{row['sample_tag']} (state {row['state_tag']})"
+                                for row in wrong_state_samples))
         already_linked = self._driver.execute_query(
             "WITH EXISTS {(s:Submission {tag : $submission_tag})-[:IN_PROCEDURE]->(m:ModularProcedure {tag : $tag})} as exists RETURN exists",
             routing_="r", tag=tag, submission_tag=submission_tag, result_transformer_=Result.value)
@@ -903,7 +956,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
                 "UNWIND $sample_tags as sample_tag "
                 "MATCH (sample:Sample {tag : sample_tag}) "
                 "CALL (sample) { "
-                "    MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
+                "    OPTIONAL MATCH (sample)-[r:IN_PROCESSING_STATE]->(state:SampleProcessingState) "
                 "    RETURN state.tag AS state_tag ORDER BY r.created_at DESC LIMIT 1 "
                 "} "
                 "WITH sample, sample_tag, state_tag "
@@ -1278,7 +1331,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
         done_submission_tags = self._driver.execute_query(
             "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
             "(w:ExecutionWell {execution_tag : $execution_tag, side : 'INPUT'}) "
-            "MATCH (s:Sample)-[:IN_WELL]->(w)<-[:HAS_SAMPLE]-(sub:Submission) "
+            "MATCH (sub:Submission)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w) "
             "MATCH (sub)-[r:IN_PROCEDURE]->(m:ModularProcedure {tag : $procedure_tag}) "
             "SET r.done = true, r.done_at = $done_at, r.done_by = $user_tag "
             "RETURN collect(DISTINCT sub.tag) as done_submissions",
@@ -1309,7 +1362,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
             submission_tags = self._driver.execute_query(
                 "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
                 "(w:ExecutionWell {execution_tag : $execution_tag, side : 'INPUT'}) "
-                "MATCH (s:Sample)-[:IN_WELL]->(w)<-[:HAS_SAMPLE]-(sub:Submission) "
+                "MATCH (sub:Submission)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w) "
                 "RETURN collect(DISTINCT sub.tag) as submissions",
                 routing_="r", execution_tag=execution_tag, result_transformer_=Result.value)
             submission_tags = submission_tags[0] if len(submission_tags) > 0 else []
@@ -1325,7 +1378,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "MATCH (e:ModularProcedureExecution {tag : $execution_tag})-[:HAS_WELL]->"
             "(w:ExecutionWell {execution_tag : $execution_tag, side : 'OUTPUT'}) "
             "MATCH (w)-[:HAS_APPLICATION]->(c:ConditionApplication) "
-            "MATCH (s:Sample)-[:IN_WELL]->(w)<-[:HAS_SAMPLE]-(sub:Submission) "
+            "MATCH (sub:Submission)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w) "
             "WHERE sub.tag IN $submission_tags "
             "MERGE (sub)-[r:HAS_APPLICATION]->(c) "
             "SET r.created_at = timestamp() ",

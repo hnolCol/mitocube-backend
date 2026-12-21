@@ -68,7 +68,12 @@ class ModularProceduresABC(ABC):
                input_attribute_tags: List[str] = None,
                output_attribute_tags: List[str] = None,
                success_submission_state: str = None,
-               required_submission_state: str = None) -> bool:
+               required_submission_state: str = None,
+               success_sample_state: str = None,
+               required_sample_state: str = None,
+               pubmed_ids: List[str] = None,
+               min_output_wells_per_sample: int = 1,
+               max_output_wells_per_sample: int = None) -> bool:
         """Updates a draft modular procedure. Condition application trees are resolved
         to tags like on insert.
         Raises a ValueError if the procedure does not exist or is published
@@ -181,6 +186,15 @@ class ModularProceduresABC(ABC):
         (including the output well occupancy) and the execution moves to RUNNING,
         blocking its output wells. Raises a KeyError if the execution does not exist
         and a ValueError if it is not a draft or the validation fails."""
+
+    @abstractmethod
+    @abstractmethod
+    def delete(self, tag: str) -> bool:
+        """Deletes a DRAFT modular procedure (and only a draft) with all its relationships:
+        drafts are setup work, not recorded history. Published and retired procedures are
+        immutable and can never be deleted (they keep the module history of submissions and
+        the reproducibility of executions). Raises a KeyError if the procedure does not
+        exist and a ValueError if it is not a draft."""
 
     @abstractmethod
     def delete_execution_draft(self, execution_tag: str, user_tag: str):

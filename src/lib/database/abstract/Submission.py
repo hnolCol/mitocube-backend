@@ -953,6 +953,7 @@ Each submission is counted at most once per group and year, even if it has sever
             ordered : bool = True,
             sort_order : Literal["asc", "desc"] = "desc",
             ca_match_all : bool = True,
+            sample_state : int = None,
             limit : int = 10) -> List[str]:
         """Single-query variant of find(). Returns the submission tags that match
         all given filters. Intended as the replacement for find() once the results
@@ -975,6 +976,7 @@ Each submission is counted at most once per group and year, even if it has sever
             consortium_tags : List[str] = None,
             research_group_tags : List[str] = None,
             include_sample_ca : bool = False,
+            sample_state : int = None,
             ca_match_all : bool = True) -> int:
         """Single-query count variant of the find_v2 filtering. Counts the matching
         submissions without materializing the tags."""

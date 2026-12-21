@@ -79,8 +79,17 @@ class FakeModularProceduresDB:
                 status="PUBLISHED", version=1, lineage_tag="proc-2", content_hash="abc123", user_tag="abcdefgh",
                 created_at=2.0, published_at=3.0,
                 condition_application_tags=["ca-1"], protocol_tags=["protocol-2"],
-                success_submission_state="PROCESSED"),
+                success_submission_state="PROCESSED",
+                success_sample_state="DIGESTED", required_sample_state="LYSED"),
+            "proc-3": ModularProcedureBaseModel(
+                tag="proc-3", title="Cleanup", description="Clean it.",
+                status="PUBLISHED", version=1, lineage_tag="proc-3", content_hash="def456", user_tag="abcdefgh",
+                created_at=3.0, published_at=4.0,
+                condition_application_tags=["ca-1"], protocol_tags=["protocol-2"],
+                required_sample_state="LYSED"),
         }
+        # submission_tag -> {sample_tag: state_tag} mirroring the required_sample_state check of link()
+        self.submission_sample_states = {}
         self.submission_links = {
             "proc-2": [
                 ModularProcedureSubmissionModel(
@@ -150,7 +159,11 @@ class FakeModularProceduresDB:
             tag=new_tag, title=parent.title, description=parent.description,
             status="DRAFT", version=new_version, lineage_tag=parent.lineage_tag,
             user_tag=user_tag, condition_application_tags=parent.condition_application_tags,
-            protocol_tags=parent.protocol_tags)
+            protocol_tags=parent.protocol_tags,
+            success_submission_state=parent.success_submission_state,
+            required_submission_state=parent.required_submission_state,
+            success_sample_state=parent.success_sample_state,
+            required_sample_state=parent.required_sample_state)
         return self.procedures[new_tag]
 
     def retire(self, tag, user_tag):
@@ -163,6 +176,15 @@ class FakeModularProceduresDB:
             raise ValueError("Only published modular procedures can be retired.")
         self.procedures[tag] = procedure.model_copy(update={"status": "RETIRED"})
         return self.procedures[tag]
+
+    def delete(self, tag):
+        if tag not in self.procedures:
+            raise KeyError("Modular procedure not found.")
+        if self.procedures[tag].status != "DRAFT":
+            raise ValueError("Only draft modular procedures can be deleted - "
+                             "published and retired procedures are kept forever for reproducibility.")
+        del self.procedures[tag]
+        return True
 
     def get_versions(self, tag):
         procedure = self.get(tag)
@@ -270,6 +292,15 @@ class FakeModularProceduresDB:
             raise ValueError("Modular procedure not found.")
         if self.procedures[tag].status == "RETIRED":
             raise ValueError("This modular procedure is retired and can no longer be assigned to submissions.")
+        required_state = self.procedures[tag].required_sample_state
+        if required_state is not None:
+            from config.enums.sample_states import SampleProcessingStatesEnums
+            required_state_tag = int(SampleProcessingStatesEnums[required_state])
+            wrong = sorted(sample_tag for sample_tag, state_tag in self.submission_sample_states.get(submission_tag, {}).items()
+                           if state_tag != required_state_tag)
+            if len(wrong) > 0:
+                raise ValueError("Samples not in the sample processing state required by the procedure "
+                                 f"({required_state}): " + ", ".join(wrong))
         if submission_tag in [link.submission_tag for link in self.submission_links.get(tag, [])]:
             raise ValueError("Submission is already linked to this modular procedure.")
         open_elsewhere = [link.procedure_tag for links in self.submission_procedures.values() for link in links
@@ -712,12 +743,12 @@ class TestModularProcedureRoutes:
     def test_query_procedures(self, client):
         resp = client.get("/api/procedures/q")
         assert resp.status_code == 200
-        assert set(resp.json()) == {"proc-1", "proc-2"}
+        assert set(resp.json()) == {"proc-1", "proc-2", "proc-3"}
 
     def test_query_procedures_by_status(self, client):
         resp = client.get("/api/procedures/q", params={"status": "PUBLISHED"})
         assert resp.status_code == 200
-        assert resp.json() == ["proc-2"]
+        assert resp.json() == ["proc-2", "proc-3"]
 
     def test_get_procedure(self, client):
         resp = client.get("/api/procedures/proc-1")
@@ -867,6 +898,27 @@ class TestModularProcedureRetirement:
         resp = client.post("/api/procedures/proc-2/versions")
         assert resp.status_code == 400
 
+    def test_delete_draft(self, client):
+        resp = client.delete("/api/procedures/proc-1")
+        assert resp.status_code == 200
+        assert resp.json() is True
+        resp = client.get("/api/procedures/proc-1")
+        assert resp.status_code == 404
+
+    def test_delete_published_rejected(self, client):
+        resp = client.delete("/api/procedures/proc-2")
+        assert resp.status_code == 400
+        assert "draft" in resp.json()["detail"]
+
+    def test_delete_missing_404(self, client):
+        resp = client.delete("/api/procedures/no-such-procedure")
+        assert resp.status_code == 404
+
+    def test_standard_user_rejected_on_delete(self):
+        with _make_client(make_user(role=UserRolesEnum.STANDARD)) as c:
+            resp = c.delete("/api/procedures/proc-1")
+            assert resp.status_code == 403
+
     def test_retired_procedures_visible_in_queries(self, client):
         client.post("/api/procedures/proc-2/retire")
         resp = client.get("/api/procedures/q?status=RETIRED")
@@ -1002,6 +1054,9 @@ class TestModularProcedureVersionRoutes:
         assert body["lineage_tag"] == "proc-2"
         assert body["title"] == "SP3 Digestion"
         assert body["protocol_tags"] == ["protocol-2"]
+        assert body["success_submission_state"] == "PROCESSED"
+        assert body["success_sample_state"] == "DIGESTED"
+        assert body["required_sample_state"] == "LYSED"
 
     def test_create_version_from_draft_rejected(self, client):
         resp = client.post("/api/procedures/proc-1/versions")
@@ -1021,7 +1076,7 @@ class TestModularProcedureVersionRoutes:
         client.post("/api/procedures/proc-2/versions")
         resp = client.get("/api/procedures/q", params={"status": "PUBLISHED", "latest_only": True})
         assert resp.status_code == 200
-        assert resp.json() == ["proc-2"]
+        assert resp.json() == ["proc-2", "proc-3"]
 
     def test_standard_user_rejected_on_create_version(self):
         with _make_client(make_user(role=UserRolesEnum.STANDARD)) as c:
@@ -1210,6 +1265,20 @@ class TestModularProcedureExecutionFinishRoutes:
         assert resp.status_code == 400
         client.post("/api/procedures/executions/exec-1/finish", json={"outcome": "SUCCEEDED"})
         resp = client.post("/api/procedures/proc-1/link/subm-1")
+        assert resp.status_code == 200
+
+    def test_link_blocked_by_required_sample_state(self, client):
+        db = self._db(client)
+        db.submission_sample_states["subm-1"] = {"sample-1": 10, "sample-2": 20}
+        resp = client.post("/api/procedures/proc-3/link/subm-1")
+        assert resp.status_code == 400
+        assert "sample processing state" in resp.json()["detail"]
+
+    def test_link_allowed_when_sample_states_match(self, client):
+        db = self._db(client)
+        from config.enums.sample_states import SampleProcessingStatesEnums
+        db.submission_sample_states["subm-9"] = {"sample-1": int(SampleProcessingStatesEnums.LYSED)}
+        resp = client.post("/api/procedures/proc-3/link/subm-9")
         assert resp.status_code == 200
 
     def test_finish_twice_rejected(self, client):

@@ -2856,7 +2856,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
     def _build_v2_where(self, scope_tags, search_string, state, trait_tags, attribute_tag,
                         ca_tags, protein_tags, ca_search_string, user_tags, user_role,
                         genotype_tag, consortium_tags, research_group_tags, include_sample_ca, ca_match_all,
-                        min_state=None):
+                        min_state=None, sample_state=None):
         """Builds the WHERE conditions and query parameters shared by find_v2 and count_v2.
         scope_tags is the requesting users submission scope (None = unrestricted, e.g. curator)."""
         where = []
@@ -2908,6 +2908,21 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
                 "WITH submission, collect({c_at: sr.created_at, s: st.tag})[0] AS latest "
                 f"WHERE {' AND '.join(state_conditions)} }}"
             )
+
+        # ---- sample processing state: at least one sample of the submission must currently
+        # be in the given processing state (its latest IN_PROCESSING_STATE); submissions
+        # whose samples never entered the state do not match ----
+        if sample_state is not None:
+            where.append(
+                "EXISTS { MATCH (submission)-[:HAS_SAMPLE]->(sm:Sample) "
+                "CALL (sm) { "
+                "    OPTIONAL MATCH (sm)-[psr:IN_PROCESSING_STATE]->(pst:SampleProcessingState) "
+                "    RETURN pst.tag AS p_tag ORDER BY psr.created_at DESC LIMIT 1 "
+                "} "
+                "WITH sm, p_tag "
+                "WHERE p_tag = $sample_state }"
+            )
+            params["sample_state"] = sample_state
 
         # ---- genotype tags: all requested genotypes must be present in the submissions samples ----
         if genotype_tag is not None:
@@ -3027,7 +3042,8 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
             consortium_tags : List[str] = None,
             research_group_tags : List[str] = None,
             include_sample_ca : bool = False,
-            ca_match_all : bool = True) -> int:
+            ca_match_all : bool = True,
+            sample_state : int = None) -> int:
         """Single-query count variant. Counts the submissions matching all given filters
         in ONE Cypher query without materializing the tags (unlike the legacy count that
         runs find() with limit=None and takes len())."""
@@ -3051,6 +3067,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
             research_group_tags = research_group_tags,
             include_sample_ca = include_sample_ca,
             ca_match_all = ca_match_all,
+            sample_state = sample_state,
         )
 
         query = "MATCH (submission:Submission) "
@@ -3080,6 +3097,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
             ordered : bool = True,
             sort_order : Literal["asc", "desc"] = "desc",
             ca_match_all : bool = True,
+            sample_state : int = None,
             limit : int = 10) -> List[str]:
         """Single-query variant of find(). Composes every filter into one Cypher query
         instead of chaining per-filter round trips.
@@ -3105,6 +3123,7 @@ class Neo4JSubmissionFilter(SubmissionFilterABC):
             research_group_tags = research_group_tags,
             include_sample_ca = include_sample_ca,
             ca_match_all = ca_match_all,
+            sample_state = sample_state,
         )
 
         query = "MATCH (submission:Submission) "

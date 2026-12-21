@@ -323,6 +323,18 @@ def retire_modular_procedure(procedure_tag : str, user : UserModel = Depends(is_
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.delete("/{procedure_tag}", response_model=bool)
+def delete_modular_procedure(procedure_tag : str, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> bool:
+    """Deletes the given modular procedure. Only drafts can be deleted - published and
+    retired procedures are immutable history. The user must be at least curator."""
+    try:
+        return db.modular_procedures.delete(tag=procedure_tag)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Modular procedure not found.")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/{procedure_tag}/link/{submission_tag}", response_model=bool)
 def link_modular_procedure_to_submission(procedure_tag : str, submission_tag : str, user : UserModel = Depends(is_user_at_least_curator), db : DatabaseABC = Depends(get_db)) -> bool:
     "Assigns the given submission to the specified modular procedure. The user must be at least curator."
