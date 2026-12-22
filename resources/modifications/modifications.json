@@ -8,7 +8,10 @@
             "priority": 500,
             "unimod_id": 1,
             "mass_shift": 42.010565,
-            "amino_acids": ["K"]
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "ac"
         },
         {
             "value": "carbamidomethyl",
@@ -17,7 +20,10 @@
             "priority": 500,
             "unimod_id": 4,
             "mass_shift": 57.021464,
-            "amino_acids": ["C"]
+            "amino_acids": [
+                "C"
+            ],
+            "prefix": "cam"
         },
         {
             "value": "deamidated",
@@ -26,7 +32,11 @@
             "priority": 500,
             "unimod_id": 7,
             "mass_shift": 0.984016,
-            "amino_acids": ["N", "Q"]
+            "amino_acids": [
+                "N",
+                "Q"
+            ],
+            "prefix": "d"
         },
         {
             "value": "phospho",
@@ -35,7 +45,12 @@
             "priority": 600,
             "unimod_id": 21,
             "mass_shift": 79.966331,
-            "amino_acids": ["S", "T", "Y"]
+            "amino_acids": [
+                "S",
+                "T",
+                "Y"
+            ],
+            "prefix": "p"
         },
         {
             "value": "oxidation",
@@ -44,7 +59,10 @@
             "priority": 500,
             "unimod_id": 35,
             "mass_shift": 15.994915,
-            "amino_acids": ["M"]
+            "amino_acids": [
+                "M"
+            ],
+            "prefix": "o"
         },
         {
             "value": "methyl",
@@ -52,8 +70,11 @@
             "description": "Methylation, the addition of a methyl group (UniMod 34).",
             "priority": 500,
             "unimod_id": 34,
-            "mass_shift": 14.015650,
-            "amino_acids": ["K"]
+            "mass_shift": 14.01565,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "me"
         },
         {
             "value": "dimethyl",
@@ -61,8 +82,11 @@
             "description": "Dimethylation, the addition of two methyl groups (UniMod 36).",
             "priority": 500,
             "unimod_id": 36,
-            "mass_shift": 28.031300,
-            "amino_acids": ["K"]
+            "mass_shift": 28.0313,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "me2"
         },
         {
             "value": "trimethyl",
@@ -70,8 +94,11 @@
             "description": "Trimethylation, the addition of three methyl groups (UniMod 37).",
             "priority": 500,
             "unimod_id": 37,
-            "mass_shift": 42.046950,
-            "amino_acids": ["K"]
+            "mass_shift": 42.04695,
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "me3"
         },
         {
             "value": "glygly",
@@ -80,7 +107,10 @@
             "priority": 500,
             "unimod_id": 114,
             "mass_shift": 114.042927,
-            "amino_acids": ["K"]
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "gg"
         },
         {
             "value": "succinyl",
@@ -89,7 +119,10 @@
             "priority": 500,
             "unimod_id": 121,
             "mass_shift": 101.024229,
-            "amino_acids": ["K"]
+            "amino_acids": [
+                "K"
+            ],
+            "prefix": "su"
         }
     ]
 }

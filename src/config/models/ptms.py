@@ -17,6 +17,7 @@ class PTMSiteBaseModel(BaseModel):
     protein_tag : Optional[str] = None
     position : int
     modification : str
+    unimod_id : Optional[int] = None # links the site to its Modification entity (:Modification:Trait); when given, the site is connected via [:OF_MODIFICATION] and becomes available to the precursor-based site collapse
     residue : Optional[str] = None
     sequence_window : Optional[str] = None #the sequence window around the modification, e.g. the flanking residues; although derivable from the protein sequence it is stored since it is what the search engine localized against
     precursor_tags : List[str] = []
@@ -57,3 +58,38 @@ class PTMSiteResponseModel(PTMSiteBaseModel):
     Model for returning a PTM site.
     """
     quantified : bool = False
+    unimod_id : Optional[int] = None
+    precursor_count : int = 0 # number of distinct supporting precursors ([:SUPPORTED_BY])
+    precursor_tags : List[str] = []
+
+
+class PTMSiteTextsRequestModel(BaseModel):
+    """Request model for resolving display texts of PTM site tags in bulk. Accepts single
+    site tags (e.g. P12345_S473_PHOSPHO) and multi-site feature tags (e.g. P12345_473+489_PHOSPHO)."""
+    tags : List[str]
+
+class PTMSiteTextModel(BaseModel):
+    """Display text resolution for a PTM site tag or multi-site feature tag. The text follows
+    the 'GeneName residue+position modification' scheme, e.g. 'AKT1 S473 PHOSPHO' for a single
+    site or 'AKT1 S473+S489 PHOSPHO' for a multi-site feature. Unknown tags resolve to themselves."""
+    tag : str
+    kind : str # 'site', 'multi_site' or 'unknown'
+    text : str
+    gene_name : Optional[str] = None
+    protein_group_tag : Optional[str] = None
+    position : Optional[int] = None # single sites only
+    positions : List[int] = [] # multi-site features: the combined positions
+    residue : Optional[str] = None
+    modification : Optional[str] = None
+    unimod_id : Optional[int] = None
+
+
+def build_multi_site_feature_tag(protein_tag : str, positions : List[int], modification : str) -> str:
+    """
+    Builds the tag of a multi-site feature from its constituent sites, e.g.
+    P12345_S473+S489_PHOSPHO. The feature is the quantitative home of the precursors that
+    carry the modification at multiple positions of the same protein at once (e.g. a doubly
+    phosphorylated precursor); it maps to each of its constituent sites.
+    """
+    joined_positions = "+".join(str(position) for position in sorted(positions))
+    return f"{protein_tag}_{joined_positions}_{modification}"

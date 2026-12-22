@@ -97,6 +97,7 @@ class Neo4JModifications(ModificationsABC):
             "      t.priority = $priority, "
             "      t.attribute_tag = $attribute_tag, "
             "      t.unimod_id = $unimod_id, "
+            "      t.prefix = $prefix, "
             "      t.mass_shift = $mass_shift, "
             "      t.amino_acids = $amino_acids, "
             "      t.hidden = $hidden, "
@@ -116,6 +117,7 @@ class Neo4JModifications(ModificationsABC):
             description=modification.description or "",
             priority=modification.priority,
             unimod_id=modification.unimod_id,
+            prefix=modification.prefix,
             mass_shift=modification.mass_shift,
             amino_acids=modification.amino_acids,
             hidden=modification.hidden,
@@ -129,7 +131,8 @@ class Neo4JModifications(ModificationsABC):
             "MATCH (t:Modification:Trait {tag: $trait_tag}) "
             "RETURN t.tag AS tag, t.attribute_tag AS attribute_tag, t.value AS value, t.text AS text, "
             "t.description AS description, t.priority AS priority, t.unimod_id AS unimod_id, "
-            "t.mass_shift AS mass_shift, t.amino_acids AS amino_acids, t.hidden AS hidden, t.s AS s"
+            "t.prefix AS prefix, t.mass_shift AS mass_shift, t.amino_acids AS amino_acids, "
+            "t.hidden AS hidden, t.s AS s"
         )
         r = self._driver.execute_query(query, routing_="r", trait_tag=trait_tag, result_transformer_=Result.data)
         if len(r) == 0:
@@ -143,7 +146,8 @@ class Neo4JModifications(ModificationsABC):
             "  AND ($include_hidden OR coalesce(t.hidden, false) = false) "
             "RETURN t.tag AS tag, t.attribute_tag AS attribute_tag, t.value AS value, t.text AS text, "
             "t.description AS description, t.priority AS priority, t.unimod_id AS unimod_id, "
-            "t.mass_shift AS mass_shift, t.amino_acids AS amino_acids, t.hidden AS hidden, t.s AS s "
+            "t.prefix AS prefix, t.mass_shift AS mass_shift, t.amino_acids AS amino_acids, "
+            "t.hidden AS hidden, t.s AS s "
             "ORDER BY t.priority DESC, t.tag "
         )
         params = {"attribute_tag": attribute_tag, "include_hidden": include_hidden, "limit": limit}
