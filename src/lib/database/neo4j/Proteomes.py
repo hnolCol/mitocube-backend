@@ -58,9 +58,9 @@ class Neo4JProteomes(ProteomesABC):
         #proteomes API returns nested maps (e.g. relatedReferenceProteome) for some
         #organisms which cannot be stored as node properties - keep only primitive values.
         proteome_info = {key : value for key, value in proteome_info.items() if isinstance(value, (str, int, float, bool)) or (isinstance(value, list) and all(isinstance(item, (str, int, float, bool)) for item in value))}
-        if "name" in proteome_info and "description" in proteome_info:
+        if "name" in proteome_info:
             proteome_info["text"] = proteome_info["name"]
-            proteome_info["s"] = f"{proteome_tag} {proteome_info['description']} {proteome_info['name']}"
+            proteome_info["s"] = f"{proteome_tag} {proteome_info.get('description', '')} {proteome_info['name']}"
                 
         query = (
             "MERGE (proteome:Proteome:Trait {tag : $proteome_tag}) "
@@ -303,7 +303,7 @@ class Neo4JProteomes(ProteomesABC):
             "RETURN proteome.text "
         )
         r = self._driver.execute_query(query,routing_="r",result_transformer_=Result.value, tag=tag)
-        if len(r) == 0: return ""
+        if len(r) == 0 or r[0] is None: return ""
         return r[0]
         
 

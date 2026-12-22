@@ -118,8 +118,8 @@ def get_proteome_by_tag(proteome_tag : str, user : UserModel = Depends(get_user_
         raise HTTPException(status_code=404, detail="Proteome not found.")
     return db.proteomes.get(tag=proteome_tag)
 
-@router.get("/{proteome_tag}/text")
-def get_proteome_by_tag(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> str:
+@router.get("/{proteome_tag}/text", response_model=str)
+def get_proteome_text(proteome_tag : str, user : UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)) -> str:
     "Returns the proteome information for the given proteome tag."
     if not db.proteomes.exists(tag=proteome_tag):
         raise HTTPException(status_code=404, detail="Proteome not found.")
