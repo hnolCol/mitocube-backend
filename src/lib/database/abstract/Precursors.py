@@ -219,7 +219,15 @@ class PrecursorsABC(ABC):
             The tag of the sample to which the quantification data belongs. If the sample does not exist no data will be inserted.
         quantification_data : pd.DataFrame
             The quantification data to insert. Requires the columns 'tag' (precursor tag) and 'value'.
-            Optional columns are 'score' and 'retention_time'.
+            Optional columns are 'score' and 'retention_time'. Unmodified precursors must already
+            exist and are skipped otherwise.
+            Modified precursor rows additionally require the columns 'sequence' and 'charge' and an
+            optional 'modifications' column (a list of modification strings 'residue+position:unimod_id'
+            e.g. ['S4:21'] or a ';'-separated string). Their tag is derived from the sequence, charge
+            and modification sites (e.g. 'PEPTIDEK.2_T4:21'); the precursor node, its [:CARRIES] edges
+            to the Modification nodes (:Modification:Trait, referenced by UniMod id) and an optional
+            'protein_group_tag' link are upserted before the quantification. Rows with an unknown
+            UniMod id are rejected.
 
         Returns
         -------

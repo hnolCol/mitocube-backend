@@ -499,7 +499,9 @@ class AttributesABC(ABC):
 
     @abstractmethod
     def insert_trait(self, trait: InsertTraitModel) -> bool:
-        """Inserts a trait for an attribute. """
+        """Inserts a trait for an attribute. Refuses to insert a trait whose tag is already
+        taken by a dual-label node (e.g. :Modification:Trait); such nodes must be managed
+        through their dedicated endpoints. Raises ValueError in that case."""
 
     @abstractmethod
     def update_trait(self, trait_tag: str, trait: UpdateTraitModel) -> bool:

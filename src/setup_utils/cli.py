@@ -60,6 +60,12 @@ def step_bootstrap(args, ctx):
         file_path=os.path.join(args.resources_path, "attributes", "attributes.json")
     )
 
+    # Default UniMod modifications (idempotent; requires the att_peptide_modification
+    # attribute seeded above).
+    modifications_file = os.path.join(args.resources_path, "modifications", "modifications.json")
+    if os.path.exists(modifications_file):
+        DB.modifications._utils_insert_from_file(file_path=modifications_file)
+
     if args.users is not None and os.path.exists(args.users):
         user_tags = DB.users._utils_migrate(path_to_user_data=args.users)
         default_rg = ctx.get("default_rg")

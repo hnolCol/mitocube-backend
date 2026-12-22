@@ -1268,8 +1268,26 @@ class Neo4JAttributes(AttributesABC):
 
 
 
+    def _check_pure_trait(self, trait_tag: str) -> None:
+        """Raises ValueError if the tag is taken by a dual-label node (e.g. :Modification:Trait).
+        Such nodes carry entity specific fields and must be managed through their dedicated endpoints."""
+        existing_labels = self._driver.execute_query(
+            "MATCH (t {tag: $trait_tag}) RETURN labels(t)",
+            routing_="r",
+            trait_tag=trait_tag,
+            result_transformer_=Result.value,
+        )
+        if len(existing_labels) > 0 and set(existing_labels[0]) != {"Trait"}:
+            raise ValueError(
+                f"The tag {trait_tag} is already taken by a node with labels {sorted(existing_labels[0])}. "
+                "It must be managed through its dedicated endpoint, not the trait endpoints."
+            )
+
     def insert_trait(self, trait: "InsertTraitModel") -> bool:
-        """Inserts a trait for an attribute. """
+        """Inserts a trait for an attribute. Refuses to insert a trait whose tag is already
+        taken by a dual-label node (e.g. :Modification:Trait) : such nodes carry entity
+        specific fields and must be inserted through their dedicated endpoint instead."""
+        self._check_pure_trait(trait.tag)
         query = (
             "MATCH (a:Attribute {tag: $attribute_tag}) "
             "MERGE (t:Trait {tag: $trait_tag}) "
@@ -1299,7 +1317,9 @@ class Neo4JAttributes(AttributesABC):
     
 
     def update_trait(self, trait_tag: str, trait: UpdateTraitModel) -> bool:
-        """Updates a trait's mutable properties (text, description, priority)."""
+        """Updates a trait's mutable properties (text, description, priority).
+        Refuses to update dual-label nodes (e.g. :Modification:Trait)."""
+        self._check_pure_trait(trait_tag)
         query = (
             "MATCH (t:Trait {tag: $trait_tag}) "
             "SET t += $props "
@@ -1318,7 +1338,9 @@ class Neo4JAttributes(AttributesABC):
 
     def delete_trait(self, trait_tag: str) -> bool:
         """Deletes a trait if it's not connected to any condition appplication by the relationship [:INSTANCE_OF].
-           Raises ValueError if the trait is still in use."""
+           Raises ValueError if the trait is still in use.
+           Refuses to delete dual-label nodes (e.g. :Modification:Trait)."""
+        self._check_pure_trait(trait_tag)
         
         
         query = (

@@ -1,4 +1,5 @@
 import logging
+import os
 
 from contextlib import asynccontextmanager
 from lib.mfa.mfa import mfa_runtime
@@ -7,6 +8,23 @@ from lib.database.Database import Database
 from config.secrets.validation import check_secrets_on_startup
 
 logger = logging.getLogger(__name__)
+
+
+async def seed_default_modifications() -> None:
+    """Seeds the default UniMod modifications (and the gated att_peptide_modification
+    attribute) on startup if no modifications exist yet, so existing databases are
+    expanded automatically. Does nothing if any modification is already present."""
+    from services.paths.utils import getPathToResources
+    file_path = os.path.join(getPathToResources(), "modifications", "modifications.json")
+    if not os.path.exists(file_path):
+        logger.warning(f"Default modifications seed file not found at {file_path}; skipping startup seed.")
+        return
+    db = Database.DB()
+    report = db.modifications.seed_defaults_if_missing(file_path)
+    if report.get("seeded"):
+        logger.info(f"Seeded default modifications: {report.get('report')}")
+    else:
+        logger.info(f"Default modifications seed skipped: {report.get('reason')}")
 
 
 async def _safe_startup(name: str, startup_coro, health_check=None) -> None:
@@ -36,6 +54,8 @@ async def lifespan(app):
         raise
     
     await _safe_startup("Database (Neo4j)", None, Database.DB().health_check)
+
+    await _safe_startup("Default modifications seed", seed_default_modifications)
 
     # The AI agent stack (requirements-ai.txt) is optional. Import lazily so
     # the app also starts without it; startup is skipped in that case.
