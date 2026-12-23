@@ -1,5 +1,6 @@
 from pydantic import BaseModel, field_validator, model_validator
 from typing import Any, Optional, List
+from config.models.validators import validate_unimod_id
 
 
 class ModificationBaseModel(BaseModel):
@@ -95,9 +96,7 @@ class ModificationBaseModel(BaseModel):
     @field_validator("unimod_id")
     @classmethod
     def check_unimod_id(cls, v: int) -> int:
-        if v <= 0:
-            raise ValueError("The UniMod id must be a positive integer, e.g. 21 for Phosphorylation.")
-        return int(v)
+        return validate_unimod_id(v)
 
     @field_validator("mass_shift")
     @classmethod

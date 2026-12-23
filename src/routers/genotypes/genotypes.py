@@ -2,38 +2,18 @@ from fastapi import APIRouter, Depends, HTTPException
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 from collections import OrderedDict
-from typing import Optional, List, Dict
+from typing import Optional, List
 from config.enums.users.roles import UserRolesEnum
 from config.models.user import UserModel
 from config.models.parameter import APIParamString
 from config.models.genotype import GenotypeModel, MinimalGenotypeModel, InsertGeneticApplicationModel, GeneModificationModel
-from config.models.conditions_applications import ConditionApplicationTreeModel
+from services.condition_application import transform_for_ui
 from services.users import is_user_admin, get_user_from_token, is_user_at_least_curator, is_genotype_creator_or_curator_or_scoped_group_curator, can_delete_genotype
 
 from services.random_generators import get_random_string
 
 
     
-def transform_for_ui(item : ConditionApplicationTreeModel, r : List = None, ca_id : str = None) -> List[Dict]:
-
-
-    return {"type" : "attribute",
-        "id" : ca_id,
-        "tag" : item.attribute_tag,
-        "children" : [
-            {
-                "type" : "trait",
-                "tag" : item.trait_tag,
-                "value" : item.value,
-                "id" : ca_id,
-                "children" : [transform_for_ui(item = child, ca_id=ca_id) for child in item.children]
-            }
-        ]
-    }
-    
-
-
-
 genotype_not_found = HTTPException(status_code=404, detail="Genotype not associated with tag.")
 
 router = APIRouter(dependencies=[Depends(get_user_from_token)],

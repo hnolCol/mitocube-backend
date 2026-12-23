@@ -1,6 +1,7 @@
 import re
 from pydantic import BaseModel, field_validator, model_validator
 from typing import Optional, List
+from config.models.validators import validate_unimod_id
 
 MODIFICATION_STRING_PATTERN = re.compile(r"^([A-Za-z])(\d+):(\d+)$")
 
@@ -31,9 +32,7 @@ class PrecursorModificationSiteModel(BaseModel):
     @field_validator("unimod_id")
     @classmethod
     def check_unimod_id(cls, v: int) -> int:
-        if v <= 0:
-            raise ValueError("The UniMod id must be a positive integer, e.g. 21 for Phosphorylation.")
-        return int(v)
+        return validate_unimod_id(v)
 
     @classmethod
     def from_string(cls, modification_string: str) -> "PrecursorModificationSiteModel":

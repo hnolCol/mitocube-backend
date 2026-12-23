@@ -2,6 +2,7 @@ from pydantic import BaseModel, field_validator, field_serializer, AnyUrl, Field
 from typing import Optional, List
 
 from services.random_generators import get_random_string
+from config.models.validators import normalize_search_string
 
 class SparepartBaseModel(BaseModel):
     tag : str 
@@ -22,10 +23,7 @@ class SparepartModel(SparepartBaseModel):
 
     @field_validator('s', mode="before")
     def check_search(cls, v : List[str]|str, field):
-        ""
-        if v is None: return ""
-        if isinstance(v,str): return v 
-        return " ".join([str(s).lower() for s in v if s is not None])
+        return normalize_search_string(v)
     
     @field_serializer("link")
     def serialize_url(self, url: AnyUrl):
