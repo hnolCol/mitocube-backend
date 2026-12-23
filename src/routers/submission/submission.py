@@ -40,6 +40,8 @@ from services.submission import check_submission_access
 
 
 from services.mail import send_email_in_background
+from services.notifications import notify_subscribers
+from config.enums.notifications import NotificationEventsEnum
 
 
 EMAIL_SETTINGS = get_email_settings()
@@ -740,7 +742,15 @@ def add_submission(background_task : BackgroundTasks , submission : NewSubmissio
                             "tag" : submission.tag,
                             "submission_url" : f"{GENERAL_SETTINGS.url}submissions/{submission.tag}"
                         },
-                        template_name=EMAIL_SETTINGS.mail_submission_complete_template)    
+                        template_name=EMAIL_SETTINGS.mail_submission_complete_template)
+
+    notify_subscribers(background_tasks=background_task,
+                       db=db,
+                       event=NotificationEventsEnum.SUBMISSION_DONE,
+                       context={"title": submission.title,
+                                "tag": submission.tag,
+                                "user": user.firstname,
+                                "url": f"{GENERAL_SETTINGS.url}submissions/{submission.tag}"})
 
     return True
 
@@ -822,7 +832,15 @@ def update_submission_state(background_task : BackgroundTasks,
                                  "submission_url" : f"{GENERAL_SETTINGS.url}submissions/{submission_tag}" #pydanitc HttpUrl (url) returns www.__.com/  
                              },
                              template_name=EMAIL_SETTINGS.mail_project_state_template)
-    return ok 
+
+        notify_subscribers(background_tasks=background_task,
+                           db=db,
+                           event=NotificationEventsEnum.SUBMISSION_STATE_CHANGE,
+                           context={"title": submission_title,
+                                    "tag": submission_tag,
+                                    "state": state_name,
+                                    "url": f"{GENERAL_SETTINGS.url}submissions/{submission_tag}"})
+    return ok
 
 @router.patch("/submissions/{submission_tag}/datasetattributes", summary = "Updates a submissions dataset attributes along with an optional change of state.")
 def update_submission(background_task : BackgroundTasks, 

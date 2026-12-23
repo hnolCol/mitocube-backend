@@ -47,6 +47,7 @@ class Email(BaseSettings):
     mail_ticket_received_template : str = "ticket_received.html"
     mail_ticket_new_template : str = "ticket_new.html"
     mail_ticket_resolved_template : str = "ticket_resolved.html"
+    mail_notification_template : str = "notification.html"
 
     # in-app notifications (same pattern as the emails, sent as read-only messages;
     # the .txt templates live in mail_template_dir next to the email templates)

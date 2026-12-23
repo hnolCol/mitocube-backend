@@ -1,16 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
 from lib.database.Database import get_db
 from lib.database.abstract.Database import DatabaseABC
 from typing import Dict, List
 
 from config.enums.sample_states import SampleProcessingStatesEnums
+from config.settings.general import get_general_settings
 from lib.database.abstract.States import PROCESSING_STATES
 from services.states import coerce_state_tag
 from config.models.user import UserModel
 
 from services.users import get_user_from_token, is_user_at_least_curator
 from services.submission import check_submission_access
+from services.notifications import notify_subscribers
+from config.enums.notifications import NotificationEventsEnum
 
 
 router = APIRouter(dependencies=[Depends(get_user_from_token)],
@@ -58,7 +61,7 @@ def get_sample_processing_state_history(sample_tag: str, user: UserModel = Depen
 
 
 @router.patch("/processing_state", response_model=List[str], summary="Bulk sets the processing state of a list of samples. Requires curator rights.")
-def set_sample_processing_state(update: BulkSampleProcessingStateModel, user: UserModel = Depends(is_user_at_least_curator), db: DatabaseABC = Depends(get_db)) -> List[str]:
+def set_sample_processing_state(background_tasks: BackgroundTasks, update: BulkSampleProcessingStateModel, user: UserModel = Depends(is_user_at_least_curator), db: DatabaseABC = Depends(get_db)) -> List[str]:
     """Bulk sets the processing state for a list of samples. Any state can be set at
     any time (including setting a sample back for a re-digest). Only curators and
     admins may set sample processing states. Returns the tags of the samples that
@@ -73,6 +76,19 @@ def set_sample_processing_state(update: BulkSampleProcessingStateModel, user: Us
                                                                 user_tag=user.tag)
     if len(updated_sample_tags) == 0:
         raise HTTPException(status_code=404, detail="None of the samples was found.")
+    try:
+        submission_tag = db.sample_processing_states.get_submission_tag(sample_tag=updated_sample_tags[0])
+        submission_title = db.submissions.get_title(tag=submission_tag) if submission_tag else None
+    except Exception:
+        submission_tag, submission_title = None, None
+    notify_subscribers(background_tasks=background_tasks,
+                       db=db,
+                       event=NotificationEventsEnum.SAMPLE_PROCESSING_STATE_CHANGE,
+                       context={"sample_tag": ", ".join(updated_sample_tags),
+                                "tag": submission_tag or "",
+                                "title": submission_title or "",
+                                "state": state["name"],
+                                "url": f"{get_general_settings().url}submissions/{submission_tag}" if submission_tag else ""})
     return updated_sample_tags
 
 
