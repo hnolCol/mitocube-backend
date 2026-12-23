@@ -2,7 +2,8 @@ from typing import List, Tuple, Literal, Dict
 import warnings
 from neo4j import Driver, Result
 from lib.database.abstract.QC import QCABC
-from config.models.performance import QCRunInsertModel, QCRunResponseModel, QCStandardInsertModel, QCStandardResponseModel, QCPrecursorInsertModel, QCPrecursorResponseModel
+from config.models.performance import QCRunInsertModel, QCRunResponseModel, QCStandardInsertModel, QCStandardUpdateModel, QCStandardResponseModel, QCPrecursorInsertModel, QCPrecursorResponseModel
+from services.encryption import create_hierarchical_hash
 
 
 class Neo4JQC(QCABC):
@@ -81,10 +82,15 @@ class Neo4JQC(QCABC):
         """
         Adds a new QC run to the database. The run is linked to the instrument it was
         acquired on, the LC parts (via the group attributes) and the QC standard that
-        was used to generate it.
+        was used to generate it. The condition applications linked to the QC standard
+        are copied to the run, additional condition applications can be provided directly.
+        The collections (condition applications, attribute values, peptides, precursors)
+        are written in separate queries so that empty collections do not skip the
+        remaining writes.
         """
         if performance_run.group_attr:
             warnings.warn("group_attr is deprecated, use condition_application_tags instead.", DeprecationWarning, stacklevel=2)
+        performance_run_props = performance_run.model_dump(exclude_none=True, exclude=["rt_peptides","group_attr","qc_precursors","condition_application_tags"])
         attribute_values  = [{"tag" : a_tag, "value" : av_tag} for a_tag, av_tags in performance_run.group_attr.items() for av_tag in av_tags]
         condition_applications = list(performance_run.condition_application_tags)
         peptides = [{'tag' : peptide_tag, 'rt' : rt} for peptide_tag, rt in performance_run.rt_peptides.items()]
@@ -98,35 +104,55 @@ class Neo4JQC(QCABC):
             "WHERE ms_instrument.tag = $performance_run_props.instrument_name_tag "
             "MERGE (ms_instrument)<-[:QUALITY_CHECKED]-(qc) "
             "WITH qc "
-"MATCH (std:QCStandard {tag : $performance_run_props.qc_standard_tag}) "
+            "MATCH (std:QCStandard {tag : $performance_run_props.qc_standard_tag}) "
             "MERGE (qc)-[:USED_STANDARD]->(std) "
-            "WITH qc "
-            "UNWIND $condition_applications as ca_tag "
-            "MATCH (ca:ConditionApplication {tag : ca_tag}) "
-            "MERGE (qc)-[r_app:HAS_APPLICATION]->(ca) "
-            "SET r_app.created_at = timestamp() "
-            "WITH qc "
-            "UNWIND $attribute_values as attribute_value "
-            "MATCH (a:Attribute {tag : attribute_value.tag})-[:HAS_VALUE]->(lc_part:AttributeValue {tag : attribute_value.value}) "
-            "MERGE (lc_part)<-[r:LC_MS_SYSTEM]-(qc) "
-            "WITH qc "
-            "UNWIND $peptides as peptide "
-            "MERGE (pep:Peptide {tag : peptide.tag}) "
-            "MERGE (pep)<-[r_rt:RT_CHECK]-(qc) "
-            "SET r_rt.rt = peptide.rt, r_rt.created_at = timestamp() "
-            "WITH qc "
-            "UNWIND $precursors as precursor "
-            "MATCH (pre:Precursor {tag : precursor.tag}) "
-            "MERGE (qc)-[r_pre:QUANTIFIED]->(pre) "
-            "SET r_pre.value = precursor.value, r_pre.score = precursor.score, "
-            "r_pre.retention_time = precursor.retention_time, r_pre.created_at = timestamp() "
+            "WITH qc, std "
+            "OPTIONAL MATCH (std)-[:HAS_APPLICATION]->(std_ca:ConditionApplication) "
+            "WITH qc, collect(std_ca) AS standard_cas "
+            "FOREACH (ca IN standard_cas | MERGE (qc)-[r_std:HAS_APPLICATION]->(ca) SET r_std.created_at = timestamp()) "
         )
         self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
-                                   performance_run_props = performance_run.model_dump(exclude_none=True, exclude=["rt_peptides","group_attr","qc_precursors","condition_application_tags"]),
-                                   condition_applications = condition_applications,
-                                   peptides = peptides,
-                                   attribute_values = attribute_values,
-                                   precursors = precursors)
+                                   performance_run_props = performance_run_props)
+        if len(condition_applications) > 0:
+            query = (
+                "MATCH (qc:QCRun {tag : $run_tag}) "
+                "UNWIND $condition_applications as ca_tag "
+                "MATCH (ca:ConditionApplication {tag : ca_tag}) "
+                "MERGE (qc)-[r_app:HAS_APPLICATION]->(ca) "
+                "SET r_app.created_at = timestamp() "
+            )
+            self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
+                                       run_tag = performance_run.tag, condition_applications = condition_applications)
+        if len(attribute_values) > 0:
+            query = (
+                "MATCH (qc:QCRun {tag : $run_tag}) "
+                "UNWIND $attribute_values as attribute_value "
+                "MATCH (a:Attribute {tag : attribute_value.tag})-[:HAS_VALUE]->(lc_part:AttributeValue {tag : attribute_value.value}) "
+                "MERGE (lc_part)<-[r:LC_MS_SYSTEM]-(qc) "
+            )
+            self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
+                                       run_tag = performance_run.tag, attribute_values = attribute_values)
+        if len(peptides) > 0:
+            query = (
+                "MATCH (qc:QCRun {tag : $run_tag}) "
+                "UNWIND $peptides as peptide "
+                "MERGE (pep:Peptide {tag : peptide.tag}) "
+                "MERGE (pep)<-[r_rt:RT_CHECK]-(qc) "
+                "SET r_rt.rt = peptide.rt, r_rt.created_at = timestamp() "
+            )
+            self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
+                                       run_tag = performance_run.tag, peptides = peptides)
+        if len(precursors) > 0:
+            query = (
+                "MATCH (qc:QCRun {tag : $run_tag}) "
+                "UNWIND $precursors as precursor "
+                "MATCH (pre:Precursor {tag : precursor.tag}) "
+                "MERGE (qc)-[r_pre:QUANTIFIED]->(pre) "
+                "SET r_pre.value = precursor.value, r_pre.score = precursor.score, "
+                "r_pre.retention_time = precursor.retention_time, r_pre.created_at = timestamp() "
+            )
+            self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
+                                       run_tag = performance_run.tag, precursors = precursors)
         return True 
 
 
@@ -162,45 +188,92 @@ class Neo4JQC(QCABC):
         return r.records[0]
 
 
-    def get_standards(self, type : str = None, vendor : str = None) -> List[QCStandardResponseModel]:
+    def get_standards(self, vendor : str = None) -> List[QCStandardResponseModel]:
         """
-        Returns the QC standards, optionally filtered by type and vendor.
+        Returns the QC standards, optionally filtered by vendor, including the tags of the
+        condition applications linked to each standard.
         """
         query = "MATCH (std:QCStandard) "
-        where = []
-        if type is not None:
-            where.append("std.type = $type")
         if vendor is not None:
-            where.append("std.vendor = $vendor")
-        if where:
-            query += "WHERE " + " AND ".join(where) + " "
-        query += "RETURN std {.*} as standard ORDER BY std.tag "
+            query += "WHERE std.vendor = $vendor "
+        query += (
+            "OPTIONAL MATCH (std)-[:HAS_APPLICATION]->(ca:ConditionApplication) "
+            "WITH std, collect(ca.tag) AS condition_application_tags "
+            "RETURN std {.*, condition_application_tags : condition_application_tags} as standard "
+            "ORDER BY std.tag "
+        )
         r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value,
-                                       type = type, vendor = vendor)
+                                       vendor = vendor)
         return [QCStandardResponseModel.model_construct(**record["standard"]) for record in r.records]
 
 
-    def insert_standard(self, standard : QCStandardInsertModel) -> bool:
+    def insert_standard(self, standard : QCStandardInsertModel) -> str:
         """
-        Adds a new QC standard to the database. Standards are immutable, an existing tag is merged.
+        Adds a new QC standard to the database. The tag is calculated as a hash of the
+        identity fields (name, vendor). Inserting an existing name/vendor combination is
+        idempotent and does not overwrite the mutable metadata (description, prefix).
+        Returns the tag of the standard.
         """
+        tag = create_hierarchical_hash(data = {"name" : standard.name, "vendor" : standard.vendor})
         query = (
-            "MERGE (std:QCStandard {tag : $props.tag}) "
-            "SET std += $props "
+            "MERGE (std:QCStandard {tag : $tag}) "
+            "ON CREATE SET std += $props "
         )
         self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
-                                   props = standard.model_dump())
-        return True 
+                                   tag = tag, props = standard.model_dump(exclude_none=True))
+        return tag
+
+
+    def update_standard(self, tag : str, standard : QCStandardUpdateModel) -> bool:
+        """
+        Updates the mutable metadata (description, prefix) of a QC standard. Fields that are
+        not provided are left unchanged, fields explicitly set to null are cleared.
+        """
+        props = standard.model_dump(exclude_unset=True)
+        if len(props) == 0:
+            return self.standard_exists(tag = tag)
+        query = (
+            "MATCH (std:QCStandard {tag : $tag}) "
+            "SET std += $props "
+            "RETURN count(std) as updated "
+        )
+        r = self._driver.execute_query(query, routing_="w", result_transformer_=Result.value,
+                                       tag = tag, props = props)
+        return r.records[0] > 0
+
+
+    def set_standard_condition_applications(self, tag : str, condition_application_tags : List[str]) -> bool:
+        """
+        Replaces the condition applications linked to a QC standard. Condition applications
+        linked to QC runs are not affected.
+        """
+        delete_query = (
+            "MATCH (std:QCStandard {tag : $tag})-[r:HAS_APPLICATION]->(:ConditionApplication) "
+            "DELETE r "
+        )
+        self._driver.execute_query(delete_query, routing_="w", result_transformer_=Result.value, tag = tag)
+        if len(condition_application_tags) == 0:
+            return True
+        insert_query = (
+            "MATCH (std:QCStandard {tag : $tag}) "
+            "UNWIND $condition_application_tags AS ca_tag "
+            "MATCH (ca:ConditionApplication {tag : ca_tag}) "
+            "MERGE (std)-[:HAS_APPLICATION]->(ca) "
+        )
+        self._driver.execute_query(insert_query, routing_="w", result_transformer_=Result.value,
+                                   tag = tag, condition_application_tags = condition_application_tags)
+        return True
 
 
     def delete_standard(self, tag : str) -> bool:
         """
-        Deletes a QC standard. A standard can only be deleted if no QC run is linked to it.
+        Deletes a QC standard and its condition application links. A standard can only be
+        deleted if no QC run is linked to it.
         """
         query = (
             "MATCH (std:QCStandard {tag : $tag}) "
             "WHERE NOT ()-[:USED_STANDARD]->(std) "
-            "DELETE std "
+            "DETACH DELETE std "
             "RETURN count(std) as deleted "
         )
         r = self._driver.execute_query(query, routing_="w", result_transformer_=Result.value, tag = tag)

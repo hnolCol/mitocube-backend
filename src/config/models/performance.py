@@ -1,6 +1,5 @@
 from pydantic import BaseModel, field_validator, Field
 from typing import Dict, Optional, List
-from enum import Enum
 
 
 class QCPeptideModel(BaseModel):
@@ -17,38 +16,48 @@ class QCPeptidesModel(BaseModel):
     
 
 
-class QCStandardType(str, Enum):
-    """
-    Types of QC standards, e.g. a digested cell lysate or a single protein such as BSA.
-    """
-
-    CELL_LYSATE = "Cell lysate"
-    PROTEIN = "Protein"
-
-
 class QCStandardBaseModel(BaseModel):
     """
     Describes the sample (standard) that was used to generate a QC run, e.g. a HeLa digest or BSA.
-    Standards are immutable after creation, hence there is no update and no edit model.
+    The tag is calculated server-side as a hash of the identity fields (name, vendor) on insert
+    and is immutable. Description and prefix are mutable metadata and can be updated without
+    changing the tag. The prefix is intended as a prefix for the tags of potential QC runs
+    generated from this standard (e.g. 'Digest-QC' or 'MS-QC').
     """
 
-    tag : str
+    name : str
     vendor : str
-    type : QCStandardType
+    description : Optional[str] = None
+    prefix : Optional[str] = None
 
 
 class QCStandardInsertModel(QCStandardBaseModel):
     """
-    Model for inserting a QC standard.
+    Model for inserting a QC standard. The tag is calculated from the identity fields
+    (name, vendor) and must not be provided.
     """
     pass
+
+
+class QCStandardUpdateModel(BaseModel):
+    """
+    Model for updating the mutable metadata of a QC standard (description, prefix).
+    The identity fields (name, vendor) and hence the tag are immutable.
+    Fields that are not provided are left unchanged, fields explicitly set to null are cleared.
+    """
+
+    description : Optional[str] = None
+    prefix : Optional[str] = None
 
 
 class QCStandardResponseModel(QCStandardBaseModel):
     """
-    Model for returning a QC standard.
+    Model for returning a QC standard, including its tag and the tags of the
+    condition applications linked to it.
     """
-    pass
+
+    tag : str
+    condition_application_tags : List[str] = []
 
 
 class QCPrecursorBaseModel(BaseModel):
