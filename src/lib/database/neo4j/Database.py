@@ -55,6 +55,7 @@ from lib.database.neo4j.Sequences import Neo4JSequences
 from lib.database.neo4j.SampleProcessingStates import Neo4JSampleProcessingStates
 from lib.database.neo4j.States import Neo4JStates
 from lib.database.neo4j.Modifications import Neo4JModifications
+from lib.database.neo4j.Notifications import Neo4JNotificationEmails
 import pandas as pd 
 class MCNeo4JDatabase(DatabaseABC):
     
@@ -85,6 +86,7 @@ class MCNeo4JDatabase(DatabaseABC):
         self.submissions = Neo4JSubmissions(driver = self.connection.driver, meta=self.meta, proteomes = self.proteomes, condition_applications=self.condition_applications)
         self.deposition_requests = Neo4JDepositionRequests(driver=self.connection.driver, submissions=self.submissions)
         self.news = Neo4JNews(driver=self.connection.driver)
+        self.notification_emails = Neo4JNotificationEmails(driver=self.connection.driver)
         self.policy = Neo4JPolicy(driver=self.connection.driver)
         self.impressum = Neo4JImpressum(driver=self.connection.driver)
         self.qc = Neo4JQC(driver = self.connection.driver)

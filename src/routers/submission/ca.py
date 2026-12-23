@@ -11,6 +11,9 @@ from services.random_generators import get_random_string
 from config.exceptions.HTTPExceptions import tag_not_found
 from services.users import get_user_from_token, is_creator_of_submission_or_curator
 from services.submission import check_submission_access
+from services.notifications import notify_subscribers
+from config.enums.notifications import NotificationEventsEnum
+from config.settings.general import get_general_settings
 from services.attribute_hierarchy import validate_attribute_trees
 from typing import List, Dict, OrderedDict
 import pandas as pd
@@ -199,6 +202,7 @@ def get_ca_tree_for_submission(submission_tag: str, user: UserModel = Depends(ge
 
 @router.post("/{submission_tag}/ca/update")
 def update_submission_condition_applications(
+    background_tasks: BackgroundTasks,
     submission_tag: str,
     selected_traits: List[AttributeTree],
     user: UserModel = Depends(is_creator_of_submission_or_curator), db : DatabaseABC = Depends(get_db)) -> bool:
@@ -210,7 +214,19 @@ def update_submission_condition_applications(
         )
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    return db.submissions.edit_condition_applications(
+    ok = db.submissions.edit_condition_applications(
         tag=submission_tag,
         attribute_trees=selected_traits
     )
+    if ok:
+        try:
+            submission_title = db.submissions.get_title(tag=submission_tag)
+        except Exception:
+            submission_title = None
+        notify_subscribers(background_tasks=background_tasks,
+                           db=db,
+                           event=NotificationEventsEnum.SAMPLE_CONDITION_APPLICATIONS_CHANGE,
+                           context={"title": submission_title or "",
+                                    "tag": submission_tag,
+                                    "url": f"{get_general_settings().url}submissions/{submission_tag}"})
+    return ok
