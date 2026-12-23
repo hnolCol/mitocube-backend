@@ -3,6 +3,22 @@ from typing import List, Dict
 from config.models.conditions_applications import ConditionApplicationItemModel, ConditionApplicationTreeModel
 
 
+def transform_for_ui(item : ConditionApplicationTreeModel, r : List = None, ca_id : str = None) -> List[Dict]:
+    return {"type" : "attribute",
+        "id" : ca_id,
+        "tag" : item.attribute_tag,
+        "children" : [
+            {
+                "type" : "trait",
+                "tag" : item.trait_tag,
+                "value" : item.value,
+                "id" : ca_id,
+                "children" : [transform_for_ui(item = child, ca_id=ca_id) for child in item.children]
+            }
+        ]
+    }
+
+
 def build_condition_application_tree(paths: List[List[ConditionApplicationItemModel]]) -> ConditionApplicationTreeModel:
     def insert_node(children: List[Dict], path: List[ConditionApplicationItemModel]):
         if not path:

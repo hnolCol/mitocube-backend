@@ -2,6 +2,7 @@ from pydantic import BaseModel, field_validator, model_validator
 import re
 from typing import Any, Optional, List, Union, Literal, ForwardRef, Dict
 import numpy as np 
+from config.models.validators import normalize_search_string
 
 
 
@@ -125,10 +126,7 @@ class AttributeModel(AttributeBaseModel):
 
     @field_validator('s', mode="before")
     def check_search(cls, v : List[str]|str, field):
-        ""
-        if v is None: return ""
-        if isinstance(v,str): return v 
-        return " ".join([str(s).lower() for s in v if s is not None])
+        return normalize_search_string(v)
     
     @field_validator('children', mode="before")
     def check_children(cls, v : List[str]|str, field):
@@ -267,10 +265,7 @@ class TraitModel(TraitBaseModel):
     
     @field_validator('s', mode="before")
     def check_search(cls, v : List[str]|str, field):
-        ""
-        if v is None: return ""
-        if isinstance(v,str): return v 
-        return " ".join([str(s).lower() for s in v if s is not None])
+        return normalize_search_string(v)
     
     @field_validator("text", mode="before")  
     @classmethod
@@ -316,10 +311,7 @@ class AttributeValueModel(BaseModel):  # ToDo: Update, add value and feature_id 
    # feature : str # i dont understand feature here, in my view the attribute_value becomes the feature ID, but I we probably dont need this anymore and we should use the FeatureModel instead. 
     @field_validator('s', mode="before")
     def check_search(cls, v : List[str]|str, field):
-        ""
-        if v is None: return ""
-        if isinstance(v,str): return v 
-        return " ".join([str(s).lower() for s in v if s is not None])
+        return normalize_search_string(v)
     
     @field_validator("text", mode="before")  
     @classmethod

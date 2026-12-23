@@ -1,5 +1,6 @@
 from pydantic import BaseModel, field_validator
 from typing import Optional, List
+from config.models.validators import normalize_search_string
 
 class SymptomModel(BaseModel):
     
@@ -11,10 +12,7 @@ class SymptomModel(BaseModel):
     
     @field_validator('s', mode="before")
     def check_search(cls, v : List[str]|str, field):
-        ""
-        if v is None: return ""
-        if isinstance(v,str): return v 
-        return " ".join([str(s).lower() for s in v if s is not None])
+        return normalize_search_string(v)
     
 
 

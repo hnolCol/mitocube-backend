@@ -6,34 +6,17 @@ from lib.database.abstract.Database import DatabaseABC
 from collections import OrderedDict
 from config.models.user import UserModel
 from config.models.attributes import AttributeTree
-from config.models.conditions_applications import ConditionApplicationAttributeModel, ConditionApplicationStateAttributeModel, ConditionApplicationStateModel, ConditionApplicationTreeModel
+from config.models.conditions_applications import ConditionApplicationAttributeModel, ConditionApplicationStateAttributeModel, ConditionApplicationStateModel
 from services.random_generators import get_random_string
 from config.exceptions.HTTPExceptions import tag_not_found
 from services.users import get_user_from_token, is_creator_of_submission_or_curator
 from services.submission import check_submission_access
 from services.attribute_hierarchy import validate_attribute_trees
+from services.condition_application import transform_for_ui
 from typing import List, Dict, OrderedDict
 import pandas as pd
 
 from config.models.parameter import APIParamString 
-
-def transform_for_ui(item : ConditionApplicationTreeModel, r : List = None, ca_id : str = None) -> List[Dict]:
-
-
-    return {"type" : "attribute",
-        "id" : ca_id,
-        "tag" : item.attribute_tag,
-        "children" : [
-            {
-                "type" : "trait",
-                "tag" : item.trait_tag,
-                "value" : item.value,
-                "id" : ca_id,
-                "children" : [transform_for_ui(item = child, ca_id=ca_id) for child in item.children]
-            }
-        ]
-    }
-
 
 def merge_siblings(nodes):
     """Merge sibling nodes that share the same (type, tag, value),
