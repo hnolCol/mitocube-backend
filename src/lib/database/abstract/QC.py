@@ -1,7 +1,7 @@
 from abc import abstractmethod, ABC 
 from typing import List, Dict 
 
-from config.models.performance import QCRunInsertModel, QCRunResponseModel, QCStandardInsertModel, QCStandardResponseModel, QCPrecursorInsertModel, QCPrecursorResponseModel
+from config.models.performance import QCRunInsertModel, QCRunResponseModel, QCStandardInsertModel, QCStandardUpdateModel, QCStandardResponseModel, QCPrecursorInsertModel, QCPrecursorResponseModel
 
 
 class QCABC(ABC):
@@ -122,28 +122,27 @@ class QCABC(ABC):
         """
 
     @abstractmethod
-    def get_standards(self, type : str = None, vendor : str = None) -> List[QCStandardResponseModel]:
+    def get_standards(self, vendor : str = None) -> List[QCStandardResponseModel]:
         """
-        Returns the QC standards, optionally filtered by type and vendor.
+        Returns the QC standards, optionally filtered by vendor.
 
         Parameters
         ----------
-        type : str, optional
-            The type of the standard (Cell lysate, Protein), by default None.
         vendor : str, optional
             The vendor of the standard, by default None.
 
         Returns
         -------
         List[QCStandardResponseModel]
-            The QC standards.
+            The QC standards, including their tags and linked condition application tags.
         """
 
     @abstractmethod
-    def insert_standard(self, standard : QCStandardInsertModel) -> bool:
+    def insert_standard(self, standard : QCStandardInsertModel) -> str:
         """
-        Adds a new QC standard to the database. Standards are immutable,
-        an existing tag is merged.
+        Adds a new QC standard to the database. The tag is calculated as a hash of the
+        identity fields (name, vendor). Inserting an existing name/vendor combination
+        is idempotent and does not overwrite the mutable metadata.
 
         Parameters
         ----------
@@ -152,15 +151,54 @@ class QCABC(ABC):
 
         Returns
         -------
+        str
+            The tag of the standard.
+        """
+
+    @abstractmethod
+    def update_standard(self, tag : str, standard : QCStandardUpdateModel) -> bool:
+        """
+        Updates the mutable metadata (description, prefix) of a QC standard.
+        The identity fields (name, vendor) and hence the tag are immutable.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the standard.
+        standard : QCStandardUpdateModel
+            The fields to update. Fields that are not provided are left unchanged.
+
+        Returns
+        -------
         bool
-            True if the standard was added, False otherwise.
+            True if the standard was updated, False if it does not exist.
+        """
+
+    @abstractmethod
+    def set_standard_condition_applications(self, tag : str, condition_application_tags : List[str]) -> bool:
+        """
+        Replaces the condition applications linked to a QC standard. Condition applications
+        linked to QC runs are not affected. New QC runs inserted for this standard copy
+        these condition applications.
+
+        Parameters
+        ----------
+        tag : str
+            The tag of the standard.
+        condition_application_tags : List[str]
+            The tags of the condition applications to link. An empty list removes all links.
+
+        Returns
+        -------
+        bool
+            True if the links were set.
         """
 
     @abstractmethod
     def delete_standard(self, tag : str) -> bool:
         """
-        Deletes a QC standard. A standard can only be deleted if no QC run
-        is linked to it.
+        Deletes a QC standard and its condition application links. A standard can only be
+        deleted if no QC run is linked to it.
 
         Parameters
         ----------
