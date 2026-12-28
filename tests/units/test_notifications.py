@@ -2,13 +2,22 @@ import pytest
 
 from config.enums.notifications import (
     NotificationEventsEnum,
+    NotificationRecipientGroupsEnum,
     NOTIFICATION_EVENT_LABELS,
     NOTIFICATION_EVENT_DEFAULT_SUBJECTS,
     NOTIFICATION_EVENT_DEFAULT_BODIES,
+    NOTIFICATION_EVENT_DEFAULT_RECIPIENT_GROUPS,
 )
 from config.models.notifications import NotificationEventTextModel
 import services.notifications as notifications_service
-from services.notifications import format_notification_text, notify_subscribers
+from services.notifications import format_notification_text, notify_subscribers, get_group_recipient_emails
+
+
+class FakeUser:
+    def __init__(self, tag, email, role=1):
+        self.tag = tag
+        self.email = email
+        self.role = role
 
 
 class FakeNotificationDB:
@@ -27,8 +36,34 @@ class FakeNotificationDB:
             self.texts[event] = NotificationEventTextModel(
                 event=event,
                 subject=NOTIFICATION_EVENT_DEFAULT_SUBJECTS[event],
-                body=NOTIFICATION_EVENT_DEFAULT_BODIES[event])
+                body=NOTIFICATION_EVENT_DEFAULT_BODIES[event],
+                recipient_groups=list(NOTIFICATION_EVENT_DEFAULT_RECIPIENT_GROUPS[event]))
         return self.texts[event]
+
+
+class FakeUsersDB:
+    """Minimal user/submission lookups for the recipient group resolution."""
+
+    def __init__(self, users):
+        self.users = users  # tag -> FakeUser
+
+    def find(self, search_string=None, roles=None, limit=None):
+        return [tag for tag, user in self.users.items()
+                if roles is None or user.role in roles]
+
+    def get_users_by_tags(self, tags=None):
+        return [self.users.get(tag) for tag in (tags or []) if tag in self.users]
+
+    def get_user_by_tag(self, tag):
+        return self.users.get(tag)
+
+
+class FakeSubmissionsDB:
+    def __init__(self, creators):
+        self.creators = creators  # submission tag -> creator tag
+
+    def get_creator(self, tag):
+        return self.creators.get(tag)
 
 
 class FakeBackgroundTasks:
@@ -111,6 +146,89 @@ class TestNotifySubscribers:
         assert "<script>" not in sent[0]["body"]["text"]
         assert "&lt;script&gt;" in sent[0]["body"]["text"]
         assert "http://localhost/submissions/subm-1" in sent[0]["body"]["text"]
+
+    def test_recipient_groups_receive_the_email(self, monkeypatch):
+        users_db = FakeUsersDB({
+            "cur-1": FakeUser("cur-1", "curator@example.com", role=3),
+            "adm-1": FakeUser("adm-1", "admin@example.com", role=4),
+            "std-1": FakeUser("std-1", "standard@example.com", role=1),
+            "creator-1": FakeUser("creator-1", "creator@example.com", role=1),
+        })
+        db = FakeNotificationDB(subscriptions={"a@example.com": {NotificationEventsEnum.SUBMISSION_STATE_CHANGE}})
+        db.users = users_db
+        db.submissions = FakeSubmissionsDB({"subm-1": "creator-1"})
+        db.texts[NotificationEventsEnum.SUBMISSION_STATE_CHANGE] = NotificationEventTextModel(
+            event=NotificationEventsEnum.SUBMISSION_STATE_CHANGE,
+            subject="changed",
+            body="changed",
+            recipient_groups=[NotificationRecipientGroupsEnum.CURATORS,
+                              NotificationRecipientGroupsEnum.CREATOR])
+        sent = self._notify(monkeypatch, db, NotificationEventsEnum.SUBMISSION_STATE_CHANGE,
+                            {"tag": "subm-1", "title": "T", "state": "DONE",
+                             "url": "http://localhost/submissions/subm-1"})
+        assert len(sent) == 1
+        assert set(sent[0]["email_to"]) == {"a@example.com", "curator@example.com",
+                                            "admin@example.com", "creator@example.com"}
+
+    def test_admin_group_receives_the_email(self, monkeypatch):
+        db = FakeNotificationDB()
+        db.users = FakeUsersDB({
+            "cur-1": FakeUser("cur-1", "curator@example.com", role=3),
+            "adm-1": FakeUser("adm-1", "admin@example.com", role=4),
+        })
+        db.texts[NotificationEventsEnum.SUBMISSION_DONE] = NotificationEventTextModel(
+            event=NotificationEventsEnum.SUBMISSION_DONE,
+            subject="done", body="done",
+            recipient_groups=[NotificationRecipientGroupsEnum.ADMINS])
+        sent = self._notify(monkeypatch, db, NotificationEventsEnum.SUBMISSION_DONE, {"tag": "subm-1"})
+        assert len(sent) == 1
+        assert sent[0]["email_to"] == ["admin@example.com"]
+
+
+class TestGroupRecipients:
+
+    def test_curators_admins_and_creator_are_resolved(self):
+        db = FakeUsersDB({
+            "cur-1": FakeUser("cur-1", "curator@example.com", role=3),
+            "adm-1": FakeUser("adm-1", "admin@example.com", role=4),
+            "std-1": FakeUser("std-1", "standard@example.com", role=1),
+            "creator-1": FakeUser("creator-1", "creator@example.com", role=1),
+        })
+        class DBWithUsers:
+            users = None
+            submissions = None
+        wrapped = DBWithUsers()
+        wrapped.users = db
+        wrapped.submissions = FakeSubmissionsDB({"subm-1": "creator-1"})
+        emails = get_group_recipient_emails(wrapped,
+                                            [NotificationRecipientGroupsEnum.CURATORS,
+                                             NotificationRecipientGroupsEnum.ADMINS,
+                                             NotificationRecipientGroupsEnum.CREATOR],
+                                            {"tag": "subm-1"})
+        assert set(emails) == {"curator@example.com", "admin@example.com", "creator@example.com"}
+
+    def test_creator_without_submission_tag_is_skipped(self):
+        db = FakeUsersDB({"creator-1": FakeUser("creator-1", "creator@example.com")})
+        db.submissions = FakeSubmissionsDB({"subm-1": "creator-1"})
+        emails = get_group_recipient_emails(db, [NotificationRecipientGroupsEnum.CREATOR], {})
+        assert emails == []
+
+    def test_group_db_errors_do_not_raise(self):
+        class BrokenDB:
+            class users:
+                @staticmethod
+                def find(search_string=None, roles=None, limit=None):
+                    raise RuntimeError("db down")
+            class submissions:
+                @staticmethod
+                def get_creator(tag):
+                    raise RuntimeError("db down")
+
+        emails = get_group_recipient_emails(BrokenDB(),
+                                            [NotificationRecipientGroupsEnum.CURATORS,
+                                             NotificationRecipientGroupsEnum.CREATOR],
+                                            {"tag": "subm-1"})
+        assert emails == []
 
 
 class TestNotificationEvents:

@@ -1,10 +1,10 @@
 from html import escape
 from string import Formatter
-from typing import Dict
+from typing import Dict, List
 
 from fastapi import BackgroundTasks
 
-from config.enums.notifications import NotificationEventsEnum
+from config.enums.notifications import NotificationEventsEnum, NotificationRecipientGroupsEnum
 from config.settings.email import get_email_settings
 from config.settings.general import get_general_settings
 from lib.database.abstract.Database import DatabaseABC
@@ -30,27 +30,62 @@ def format_notification_text(text: str, context: Dict[str, str]) -> str:
     return _MissingKeyFormatter().vformat(text, (), context)
 
 
+def get_group_recipient_emails(db: DatabaseABC,
+                               groups: List[NotificationRecipientGroupsEnum],
+                               context: Dict[str, str]) -> List[str]:
+    """Returns the email addresses of all users in the given recipient groups.
+    The 'creator' group resolves the creator of the affected submission; its
+    tag is taken from the context placeholder {tag}. Errors in a single group
+    never break the notification."""
+    emails = []
+    if NotificationRecipientGroupsEnum.CURATORS in groups:
+        try:
+            user_tags = db.users.find(roles=[3, 4], limit=None)  # curator and above
+            emails += [user.email for user in db.users.get_users_by_tags(tags=user_tags) if user is not None]
+        except Exception as e:
+            print("Error when resolving curator notification recipients: ", e)
+    if NotificationRecipientGroupsEnum.ADMINS in groups:
+        try:
+            user_tags = db.users.find(roles=[4], limit=None)
+            emails += [user.email for user in db.users.get_users_by_tags(tags=user_tags) if user is not None]
+        except Exception as e:
+            print("Error when resolving admin notification recipients: ", e)
+    if NotificationRecipientGroupsEnum.CREATOR in groups:
+        submission_tag = context.get("tag")
+        if submission_tag:
+            try:
+                creator_tag = db.submissions.get_creator(tag=submission_tag)
+                creator = db.users.get_user_by_tag(tag=creator_tag) if creator_tag else None
+                if creator is not None:
+                    emails.append(creator.email)
+            except Exception as e:
+                print("Error when resolving creator notification recipient: ", e)
+    return emails
+
+
 def notify_subscribers(background_tasks: BackgroundTasks,
                        db: DatabaseABC,
                        event: NotificationEventsEnum,
                        context: Dict[str, str]) -> None:
     """Sends a notification email for the given event to all subscribed
-    addresses. The subject and body text come from the per-event text
-    configuration (editable by admins); the email is sent in the background
-    and never disturbs the triggering request."""
+    addresses plus the configured recipient groups (curators, admins,
+    submission creator). The subject and body text come from the per-event
+    text configuration (editable by admins); the email is sent in the
+    background and never disturbs the triggering request."""
     try:
-        emails = db.notification_emails.get_emails_for_event(event)
+        event_text = db.notification_emails.get_event_text(event)
+    except Exception as e:
+        print(f"Error when reading notification text for {event}: ", e)
+        return
+
+    try:
+        emails = list(set(db.notification_emails.get_emails_for_event(event) +
+                          get_group_recipient_emails(db, event_text.recipient_groups, context)))
     except Exception as e:
         print(f"Error when reading notification subscribers for {event}: ", e)
         return
 
     if not emails:
-        return
-
-    try:
-        event_text = db.notification_emails.get_event_text(event)
-    except Exception as e:
-        print(f"Error when reading notification text for {event}: ", e)
         return
 
     subject = format_notification_text(event_text.subject, context)

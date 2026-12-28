@@ -3,7 +3,7 @@ from __future__ import annotations
 from abc import abstractmethod, ABC
 from typing import List
 
-from config.enums.notifications import NotificationEventsEnum
+from config.enums.notifications import NotificationEventsEnum, NotificationRecipientGroupsEnum
 from config.models.notifications import NotificationEmailModel, NotificationEventTextModel
 
 
@@ -48,9 +48,11 @@ class NotificationEmailsABC(ABC):
 
     @abstractmethod
     def get_event_text(self, event: NotificationEventsEnum) -> NotificationEventTextModel:
-        """Returns the subject and body text of the given event, creating the
-        default text if it was never configured."""
+        """Returns the subject and body text and the recipient groups of the
+        given event, creating the defaults if it was never configured."""
 
     @abstractmethod
-    def set_event_text(self, event: NotificationEventsEnum, subject: str, body: str) -> bool:
-        """Sets the subject and body text of the given event."""
+    def set_event_text(self, event: NotificationEventsEnum, subject: str, body: str,
+                       recipient_groups: List[NotificationRecipientGroupsEnum] = None) -> bool:
+        """Sets the subject and body text and (optionally) the recipient
+        groups of the given event."""

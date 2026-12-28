@@ -13,6 +13,36 @@ class NotificationEventsEnum(str, Enum):
     SAMPLE_CONDITION_APPLICATIONS_CHANGE = "sample_condition_applications_change"
 
 
+class NotificationRecipientGroupsEnum(str, Enum):
+    """
+    Fixed recipient groups that can be ticked per event in addition to the
+    subscribed email addresses. Group recipients receive the same generic
+    notification email as the subscribed addresses.
+    """
+    CURATORS = "curators"            # all users with role curator or above
+    ADMINS = "admins"                # admins only
+    CREATOR = "creator"              # the creator of the affected submission
+
+
+NOTIFICATION_RECIPIENT_GROUP_LABELS: Dict[NotificationRecipientGroupsEnum, str] = {
+    NotificationRecipientGroupsEnum.CURATORS: "Curator and above",
+    NotificationRecipientGroupsEnum.ADMINS: "Admin only",
+    NotificationRecipientGroupsEnum.CREATOR: "Submission creator",
+}
+
+# default recipient groups per event; can be changed by admins in the
+# notifications admin page
+NOTIFICATION_EVENT_DEFAULT_RECIPIENT_GROUPS: Dict[NotificationEventsEnum, list] = {
+    NotificationEventsEnum.SUBMISSION_DONE: [],
+    NotificationEventsEnum.SUBMISSION_STATE_CHANGE: [],
+    NotificationEventsEnum.SAMPLE_PROCESSING_STATE_CHANGE: [
+        NotificationRecipientGroupsEnum.CURATORS,
+        NotificationRecipientGroupsEnum.CREATOR,
+    ],
+    NotificationEventsEnum.SAMPLE_CONDITION_APPLICATIONS_CHANGE: [],
+}
+
+
 NOTIFICATION_EVENT_LABELS: Dict[NotificationEventsEnum, str] = {
     NotificationEventsEnum.SUBMISSION_DONE: "Submission Done",
     NotificationEventsEnum.SUBMISSION_STATE_CHANGE: "Submission State Change",

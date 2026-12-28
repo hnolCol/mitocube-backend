@@ -6,8 +6,10 @@ from lib.database.abstract.Notifications import NotificationEmailsABC
 
 from config.enums.notifications import (
     NotificationEventsEnum,
+    NotificationRecipientGroupsEnum,
     NOTIFICATION_EVENT_DEFAULT_SUBJECTS,
     NOTIFICATION_EVENT_DEFAULT_BODIES,
+    NOTIFICATION_EVENT_DEFAULT_RECIPIENT_GROUPS,
 )
 from config.models.notifications import NotificationEmailModel, NotificationEventTextModel
 
@@ -123,21 +125,26 @@ class Neo4JNotificationEmails(NotificationEmailsABC):
     def get_event_text(self, event: NotificationEventsEnum) -> NotificationEventTextModel:
         query = (
             "MERGE (e:NotificationEvent {event: $event}) "
-            "ON CREATE SET e.subject = $subject, e.body = $body "
-            "RETURN {event: e.event, subject: e.subject, body: e.body} as event_text"
+            "ON CREATE SET e.subject = $subject, e.body = $body, e.recipient_groups = $recipient_groups "
+            "RETURN {event: e.event, subject: e.subject, body: e.body, "
+            "recipient_groups: COALESCE(e.recipient_groups, [])} as event_text"
         )
         r = self._driver.execute_query(query, event=event.value,
                                        subject=NOTIFICATION_EVENT_DEFAULT_SUBJECTS[event],
                                        body=NOTIFICATION_EVENT_DEFAULT_BODIES[event],
+                                       recipient_groups=[group.value for group in NOTIFICATION_EVENT_DEFAULT_RECIPIENT_GROUPS[event]],
                                        result_transformer_=Result.value)
         return NotificationEventTextModel(**r[0])
 
-    def set_event_text(self, event: NotificationEventsEnum, subject: str, body: str) -> bool:
+    def set_event_text(self, event: NotificationEventsEnum, subject: str, body: str,
+                       recipient_groups: List[NotificationRecipientGroupsEnum] = None) -> bool:
         query = (
             "MERGE (e:NotificationEvent {event: $event}) "
             "SET e.subject = $subject, e.body = $body "
+            "SET e.recipient_groups = COALESCE($recipient_groups, e.recipient_groups) "
             "RETURN e.event "
         )
         r = self._driver.execute_query(query, event=event.value, subject=subject, body=body,
+                                       recipient_groups=[group.value for group in recipient_groups] if recipient_groups is not None else None,
                                        result_transformer_=Result.value)
         return len(r) > 0

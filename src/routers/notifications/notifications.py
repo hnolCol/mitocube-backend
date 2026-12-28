@@ -90,7 +90,10 @@ def update_notification_event_text(event: NotificationEventsEnum,
                                    text: NotificationEventTextUpdateModel,
                                    user: UserModel = Depends(is_user_admin),
                                    db: DatabaseABC = Depends(get_db)) -> NotificationEventTextModel:
-    """Updates the subject and body text of a single notification event.
-    Requires admin rights."""
-    db.notification_emails.set_event_text(event=event, subject=text.subject, body=text.body)
+    """Updates the subject and body text and the recipient groups of a single
+    notification event. Recipient groups (curators, admins, submission
+    creator) receive the notification email in addition to the subscribed
+    addresses. Requires admin rights."""
+    db.notification_emails.set_event_text(event=event, subject=text.subject, body=text.body,
+                                          recipient_groups=text.recipient_groups)
     return db.notification_emails.get_event_text(event)
