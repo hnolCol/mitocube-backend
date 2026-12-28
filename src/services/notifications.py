@@ -1,3 +1,4 @@
+from html import escape
 from string import Formatter
 from typing import Dict
 
@@ -53,7 +54,7 @@ def notify_subscribers(background_tasks: BackgroundTasks,
         return
 
     subject = format_notification_text(event_text.subject, context)
-    body = format_notification_text(event_text.body, context)
+    body = escape(format_notification_text(event_text.body, context))
 
     try:
         send_email_in_background(background_tasks=background_tasks,

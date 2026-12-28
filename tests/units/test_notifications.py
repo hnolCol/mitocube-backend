@@ -102,6 +102,16 @@ class TestNotifySubscribers:
                             NotificationEventsEnum.SUBMISSION_DONE, {})
         assert sent == []
 
+    def test_body_html_is_escaped(self, monkeypatch):
+        db = FakeNotificationDB(subscriptions={"a@example.com": {NotificationEventsEnum.SUBMISSION_DONE}})
+        sent = self._notify(monkeypatch, db, NotificationEventsEnum.SUBMISSION_DONE,
+                            {"tag": "subm-1", "title": "<script>alert(1)</script>",
+                             "user": "Alice", "url": "http://localhost/submissions/subm-1"})
+        assert len(sent) == 1
+        assert "<script>" not in sent[0]["body"]["text"]
+        assert "&lt;script&gt;" in sent[0]["body"]["text"]
+        assert "http://localhost/submissions/subm-1" in sent[0]["body"]["text"]
+
 
 class TestNotificationEvents:
 
