@@ -51,6 +51,17 @@ class RunListRequestPropsModel(BaseModel):
     free_plate_positions : List[List[List[bool]]]
     instrument_tags : List[str] = []
     plate_tags : Optional[List[str]] = None  
+    qc_standard_tags : List[str] = []
+    """Tags of the QC standards to include as QC runs in the runlist. The same tag may appear
+    multiple times (one QC run per occurrence). Each QC run occupies one free plate well and is
+    named YYYYMMDD_<prefix of the standard>_<index>_<run_tag>."""
+
+
+class QCRunSpecModel(BaseModel):
+    """A QC run to include in a runlist: the QC standard it uses and the prefix of that standard
+    (resolved by the router from the database) used for the run name."""
+    qc_standard_tag : str
+    prefix : Optional[str] = None
 
 
 class RunListInstrumentModel(BaseModel):
@@ -67,6 +78,9 @@ class AnalyticRunModel(BaseModel):
     name : str
     tag : str = Field(default_factory=get_random_string)
     sample_tag : Optional[str] = None
+    qc_standard_tag : Optional[str] = None
+    """Set for QC runs: the tag of the QC standard this run measures. QC runs have no sample
+    (sample_tag/sample_index are None) and are linked to the standard via USES_STANDARD."""
     # label : str = Field(...,default_factory=lambda : get_random_string(n=3))
     measured_at : Optional[float] = None #timestamp 
     #index : int  #order prior scramble

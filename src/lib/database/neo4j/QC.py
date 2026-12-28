@@ -242,6 +242,29 @@ class Neo4JQC(QCABC):
         return r.records[0] > 0
 
 
+    def get_standards_of_submission(self, submission_tag : str) -> List[QCStandardResponseModel]:
+        """
+        Returns the distinct QC standards associated with a submission, both via the QC runs
+        of its runlists and via the QC wells of the procedure executions its samples were
+        placed in.
+        """
+        query = (
+            "MATCH (sub:Submission {tag : $submission_tag}) "
+            "OPTIONAL MATCH (sub)-[:HAS_RUNLIST]->(rl:RunList)-[:HAS_RUN]->(r:Run)-[:USES_STANDARD]->(std_run:QCStandard) "
+            "OPTIONAL MATCH (sub)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w:ExecutionWell)-[:USES_STANDARD]->(std_well:QCStandard) "
+            "WITH collect(DISTINCT std_run) + collect(DISTINCT std_well) AS stds "
+            "UNWIND stds AS std "
+            "WITH DISTINCT std "
+            "OPTIONAL MATCH (std)-[:HAS_APPLICATION]->(ca:ConditionApplication) "
+            "WITH std, collect(ca.tag) AS condition_application_tags "
+            "RETURN std {.*, condition_application_tags : condition_application_tags} AS standard "
+            "ORDER BY std.tag "
+        )
+        r = self._driver.execute_query(query, routing_="r", result_transformer_=Result.value,
+                                       submission_tag = submission_tag)
+        return [QCStandardResponseModel.model_construct(**record["standard"]) for record in r.records]
+
+
     def set_standard_condition_applications(self, tag : str, condition_application_tags : List[str]) -> bool:
         """
         Replaces the condition applications linked to a QC standard. Condition applications

@@ -7,7 +7,7 @@ import pandas as pd
 import numpy as np 
 from typing import List, Dict, Any
 
-from config.models.submissions.runs import RunListModel, AnalyticRunModel, RunListResponseModel
+from config.models.submissions.runs import RunListModel, AnalyticRunModel, RunListResponseModel, QCRunSpecModel
 from config.models.user import UserModel
 from services.date import validate_date_string
 from services.random_generators import get_random_string
@@ -92,7 +92,8 @@ class RunListCreator:
                 aggregate_on : str | None = None, 
                 fractionate : bool = False, 
                 n_fractions : int = 0,
-                add_user_initials : bool = True
+                add_user_initials : bool = True,
+                qc_standards : List[QCRunSpecModel] | None = None
                 ) -> None:
         
         self._submission_tag = submission_tag 
@@ -106,6 +107,7 @@ class RunListCreator:
         self._free_plate_positions = free_plate_positions 
         self._user = user
         self._add_user_initials = add_user_initials
+        self._qc_standards = qc_standards or []
 
         self._check()
 
@@ -144,14 +146,15 @@ class RunListCreator:
             #if sample are fractionated, multiply each sample with n_fractions
             self._number_samples = self._number_samples * self._n_fractions
 
-        #check if enough space on plates 
+        #check if enough space on plates (sample runs + QC runs)
         free_wells_per_plate = [np.sum(plate) for plate in self._free_plate_positions]
         free_wells_total = np.sum(free_wells_per_plate)
-        if free_wells_total < self._number_samples: 
-            raise ValueError(f"Number of free wells in plate positions ({free_wells_total}) is smaller than the number of runs ({self._number_samples}).")
+        n_runs_total = self._number_samples + len(self._qc_standards)
+        if free_wells_total < n_runs_total: 
+            raise ValueError(f"Number of free wells in plate positions ({free_wells_total}) is smaller than the number of runs ({n_runs_total}, including {len(self._qc_standards)} QC runs).")
 
 
-    def _assign_runs_to_plate_wells(self, run_names : List[str], suffix : str, aggregated_samples : List[List[int]] = []) -> pd.DataFrame:
+    def _assign_runs_to_plate_wells(self, run_names : List[str], suffix : str, aggregated_samples : List[List[int]] = [], skip_free_wells : int = 0) -> pd.DataFrame:
         """
         Assigns each run to a free position in the plates.
 
@@ -186,6 +189,7 @@ class RunListCreator:
         """
      
         index = 0
+        free_well_counter = 0
         assigned_runs = []
         for plate_index, plate in enumerate(self._free_plate_positions):
             n_columns = len(plate[0]) #number of columns 
@@ -199,6 +203,9 @@ class RunListCreator:
                         if index == len(run_names):
                             break 
                         if is_well_free:
+                            free_well_counter += 1
+                            if free_well_counter <= skip_free_wells:
+                                continue
                             position = f"{row_labels[row_index]}{column_labels[column_idx]}"
                             assigned_runs.append(
                                 self._get_run_well_assignment(
@@ -218,6 +225,9 @@ class RunListCreator:
                         if index == len(run_names):
                             break 
                         if is_well_free:
+                            free_well_counter += 1
+                            if free_well_counter <= skip_free_wells:
+                                continue
                             position = f"{row_labels[row_index]}{column_labels[column_idx]}"
                             assigned_runs.append(
                                 self._get_run_well_assignment(
@@ -367,6 +377,21 @@ class RunListCreator:
             run_list = scrambled_runs.reset_index(drop=True).to_dict(orient="records")
         else:
             run_list = assigned_runs.reset_index(drop=True).to_dict(orient="records")
+
+        if len(self._qc_standards) > 0:
+            # QC runs are appended after the (scrambled) sample runs and are not scrambled:
+            # they occupy the next free wells in order and are named
+            # YYYYMMDD_<prefix of the standard>_<index>_<run_tag>, with the date taken from the
+            # sample names (all sample names lead with the same YYYYMMDD date string).
+            date_string = self._sample_list.index[0].split("_", maxsplit=1)[0]
+            qc_run_names = [f"{date_string}_{std.prefix or 'QC'}_{i}" for i, std in enumerate(self._qc_standards, start=1)]
+            qc_assigned = self._assign_runs_to_plate_wells(qc_run_names, "", skip_free_wells=len(run_list))
+            qc_records = qc_assigned.reset_index(drop=True).to_dict(orient="records")
+            for record, std in zip(qc_records, self._qc_standards):
+                record["qc_standard_tag"] = std.qc_standard_tag
+                record["sample_index"] = None
+                record["fraction_index"] = None
+            run_list = run_list + qc_records
 
         runs = [AnalyticRunModel(**run, measurement_index=idx, index=idx) for idx, run in enumerate(run_list)]
         return RunListModel(

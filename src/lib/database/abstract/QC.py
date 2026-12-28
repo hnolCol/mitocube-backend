@@ -175,6 +175,25 @@ class QCABC(ABC):
         """
 
     @abstractmethod
+    def get_standards_of_submission(self, submission_tag : str) -> List[QCStandardResponseModel]:
+        """
+        Returns the QC standards associated with a submission: the standards of the QC runs
+        of its runlists (Run-[:USES_STANDARD]->QCStandard) and the standards of the QC wells
+        of the procedure executions its samples were placed in (output wells with
+        ExecutionWell-[:USES_STANDARD]->QCStandard).
+
+        Parameters
+        ----------
+        submission_tag : str
+            The tag of the submission.
+
+        Returns
+        -------
+        List[QCStandardResponseModel]
+            The distinct QC standards associated with the submission.
+        """
+
+    @abstractmethod
     def set_standard_condition_applications(self, tag : str, condition_application_tags : List[str]) -> bool:
         """
         Replaces the condition applications linked to a QC standard. Condition applications

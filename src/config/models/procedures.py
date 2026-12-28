@@ -216,10 +216,13 @@ class ExecutionInputWellModel(BaseModel):
 
 class ExecutionOutputWellModel(BaseModel):
     """An output plate well of a procedure execution with its condition applications. `plate_tag`
-    is the output plate the well is on (None: the primary output plate)."""
+    is the output plate the well is on (None: the primary output plate). A well with a
+    `qc_standard_tag` is a QC run: it holds no samples but measures the given QC standard
+    (linked via USES_STANDARD)."""
     position : str
     plate_tag : Optional[str] = None
     condition_application_tags : List[str] = Field(default_factory=list)
+    qc_standard_tag : Optional[str] = None
 
 
 
@@ -297,13 +300,15 @@ class ProcedureExecutionInputWellModel(BaseModel):
 
 class ProcedureExecutionOutputWellModel(BaseModel):
     """A stored output well of a procedure execution. The sample tags are derived from the transfer
-    map (pooling and splitting supported). `plate_tag` is the output plate the well is on."""
+    map (pooling and splitting supported). `plate_tag` is the output plate the well is on.
+    A well with a `qc_standard_tag` is a QC run measuring that QC standard (no samples)."""
     position : str
     plate_tag : Optional[str] = None
     row_index : int
     column_index : int
     sample_tags : List[str] = Field(default_factory=list)
     condition_application_tags : List[str] = Field(default_factory=list)
+    qc_standard_tag : Optional[str] = None
     metrics : List[ProcedureExecutionWellMetricModel] = Field(default_factory=list)
 
 
