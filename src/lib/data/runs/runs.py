@@ -93,7 +93,8 @@ class RunListCreator:
                 fractionate : bool = False, 
                 n_fractions : int = 0,
                 add_user_initials : bool = True,
-                qc_standards : List[QCRunSpecModel] | None = None
+                qc_standards : List[QCRunSpecModel] | None = None,
+                qc_interval : int = 0
                 ) -> None:
         
         self._submission_tag = submission_tag 
@@ -108,6 +109,7 @@ class RunListCreator:
         self._user = user
         self._add_user_initials = add_user_initials
         self._qc_standards = qc_standards or []
+        self._qc_interval = qc_interval if isinstance(qc_interval, int) and qc_interval > 0 else 0
 
         self._check()
 
@@ -146,12 +148,12 @@ class RunListCreator:
             #if sample are fractionated, multiply each sample with n_fractions
             self._number_samples = self._number_samples * self._n_fractions
 
-        #check if enough space on plates (sample runs + QC runs)
+        #check if enough space on plates for the sample runs (QC runs are placed best-effort
+        # in the remaining free wells, limited by their number)
         free_wells_per_plate = [np.sum(plate) for plate in self._free_plate_positions]
         free_wells_total = np.sum(free_wells_per_plate)
-        n_runs_total = self._number_samples + len(self._qc_standards)
-        if free_wells_total < n_runs_total: 
-            raise ValueError(f"Number of free wells in plate positions ({free_wells_total}) is smaller than the number of runs ({n_runs_total}, including {len(self._qc_standards)} QC runs).")
+        if free_wells_total < self._number_samples: 
+            raise ValueError(f"Number of free wells in plate positions ({free_wells_total}) is smaller than the number of runs ({self._number_samples}).")
 
 
     def _assign_runs_to_plate_wells(self, run_names : List[str], suffix : str, aggregated_samples : List[List[int]] = [], skip_free_wells : int = 0) -> pd.DataFrame:
@@ -324,6 +326,56 @@ class RunListCreator:
             return "_FR"
         return ""
 
+    def _insert_surrounding_qc_runs(self, sample_runs : List[Dict]) -> List[Dict]:
+        """
+        Inserts the QC runs around the sample runs in measurement order: one QC run at the
+        beginning, one at the end and — if qc_interval > 0 and there are more sample runs than
+        the interval — one QC run after every qc_interval sample runs. The QC standards are
+        cycled in order across the QC runs (measurement order). The number of QC runs is
+        limited by the free wells: intermediate QC runs are dropped first, then the end QC run.
+        The QC runs occupy the next free wells in fill order and are named
+        YYYYMMDD_<prefix of the standard>_<index>_<run_tag>, with the date taken from the
+        sample names (all sample names lead with the same YYYYMMDD date string).
+        """
+        n_samples = len(sample_runs)
+        free_total = int(sum(int(np.sum(plate)) for plate in self._free_plate_positions))
+        free_for_qc = max(0, free_total - n_samples)
+        if free_for_qc == 0:
+            return sample_runs
+        interval = self._qc_interval
+        n_intermediate_desired = ((n_samples - 1) // interval) if (interval > 0 and n_samples > interval) else 0
+        n_qc = min(2 + n_intermediate_desired, free_for_qc)
+        has_begin = n_qc >= 1
+        has_end = n_qc >= 2
+        n_intermediate = max(0, n_qc - 2) if has_end else 0
+        n_qc_total = (1 if has_begin else 0) + n_intermediate + (1 if has_end else 0)
+
+        # QC specs cycled in measurement order (beginning, intermediates, end)
+        specs = [self._qc_standards[k % len(self._qc_standards)] for k in range(n_qc_total)]
+        date_string = self._sample_list.index[0].split("_", maxsplit=1)[0]
+        qc_run_names = [f"{date_string}_{spec.prefix or 'QC'}_{k + 1}" for k, spec in enumerate(specs)]
+        qc_assigned = self._assign_runs_to_plate_wells(qc_run_names, "", skip_free_wells=n_samples)
+        qc_records = qc_assigned.reset_index(drop=True).to_dict(orient="records")
+        for record, spec in zip(qc_records, specs):
+            record["qc_standard_tag"] = spec.qc_standard_tag
+            record["sample_index"] = None
+            record["fraction_index"] = None
+
+        # interleave the QC runs into the measurement sequence
+        sequence = []
+        qc_iter = iter(qc_records)
+        if has_begin:
+            sequence.append(next(qc_iter))
+        remaining = n_intermediate
+        for i, run in enumerate(sample_runs):
+            sequence.append(run)
+            if remaining > 0 and interval > 0 and (i + 1) % interval == 0 and (i + 1) < n_samples:
+                sequence.append(next(qc_iter))
+                remaining -= 1
+        if has_end:
+            sequence.append(next(qc_iter))
+        return sequence
+
     def create(self) -> RunListModel:
         """
         Creates a Runlist based on the init parameters. 
@@ -379,19 +431,7 @@ class RunListCreator:
             run_list = assigned_runs.reset_index(drop=True).to_dict(orient="records")
 
         if len(self._qc_standards) > 0:
-            # QC runs are appended after the (scrambled) sample runs and are not scrambled:
-            # they occupy the next free wells in order and are named
-            # YYYYMMDD_<prefix of the standard>_<index>_<run_tag>, with the date taken from the
-            # sample names (all sample names lead with the same YYYYMMDD date string).
-            date_string = self._sample_list.index[0].split("_", maxsplit=1)[0]
-            qc_run_names = [f"{date_string}_{std.prefix or 'QC'}_{i}" for i, std in enumerate(self._qc_standards, start=1)]
-            qc_assigned = self._assign_runs_to_plate_wells(qc_run_names, "", skip_free_wells=len(run_list))
-            qc_records = qc_assigned.reset_index(drop=True).to_dict(orient="records")
-            for record, std in zip(qc_records, self._qc_standards):
-                record["qc_standard_tag"] = std.qc_standard_tag
-                record["sample_index"] = None
-                record["fraction_index"] = None
-            run_list = run_list + qc_records
+            run_list = self._insert_surrounding_qc_runs(run_list)
 
         runs = [AnalyticRunModel(**run, measurement_index=idx, index=idx) for idx, run in enumerate(run_list)]
         return RunListModel(

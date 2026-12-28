@@ -43,120 +43,108 @@ def _qc(tag, prefix):
 
 class TestRunListCreatorQCRuns:
 
-    def test_qc_runs_appended_after_sample_runs_with_pattern_names(self):
-        runlist = RunListCreator(
+    def _create(self, n_samples, n_wells, specs=None, interval=0, scramble=False, rows_first=True):
+        samples = pd.DataFrame(
+            {"attribute": list(range(n_samples))},
+            index=[f"20240101_kXeMa_{i}" for i in range(n_samples)],
+        )
+        plate = [[True] * n_wells] if rows_first else [[True] * (n_wells // 2)] * 2
+        return RunListCreator(
             submission_tag="subm-1234",
-            sample_list=_sample_list(4),
-            free_plate_positions=[_plate(8)],
-            user=_StubUser(),
-            scramble=False,
-            add_user_initials=False,
-            qc_standards=[_qc("std1", "Digest-QC"), _qc("std2", "MS-QC")],
-        ).create()
-
-        assert runlist.n_runs == 6
-        sample_runs = runlist.runs[:4]
-        qc_runs = runlist.runs[4:]
-        assert all(r.qc_standard_tag is None for r in sample_runs)
-        assert [r.qc_standard_tag for r in qc_runs] == ["std1", "std2"]
-        # name pattern: YYYYMMDD_<prefix>_<index>_<run_tag>
-        for i, run in enumerate(qc_runs, start=1):
-            parts = run.name.split("_")
-            assert parts[0] == "20240101"
-            assert parts[1] == ("Digest-QC" if i == 1 else "MS-QC")
-            assert parts[2] == str(i)
-            assert len(parts[3]) == 4  # the random run tag
-        # QC runs have no sample
-        assert all(r.sample_index is None and r.sample_tag is None for r in qc_runs)
-        # measurement indices continue after the sample runs
-        assert [r.measurement_index for r in runlist.runs] == list(range(6))
-
-    def test_qc_runs_occupy_the_next_free_wells_rows_first(self):
-        runlist = RunListCreator(
-            submission_tag="subm-1234",
-            sample_list=_sample_list(4),
-            free_plate_positions=[_plate(8)],
-            user=_StubUser(),
-            scramble=False,
-            rows_first=True,
-            qc_standards=[_qc("std1", "Digest-QC"), _qc("std2", "MS-QC")],
-        ).create()
-        positions = [r.position for r in runlist.runs]
-        assert positions == ["A1", "A2", "A3", "A4", "A5", "A6"]
-
-    def test_qc_runs_occupy_the_next_free_wells_columns_first(self):
-        plate = [[True, True, True], [True, True, True]]  # 2 rows x 3 columns
-        runlist = RunListCreator(
-            submission_tag="subm-1234",
-            sample_list=_sample_list(4),
+            sample_list=samples,
             free_plate_positions=[plate],
             user=_StubUser(),
-            scramble=False,
-            rows_first=False,
-            qc_standards=[_qc("std1", "Digest-QC"), _qc("std2", "MS-QC")],
+            scramble=scramble,
+            rows_first=rows_first,
+            add_user_initials=False,
+            qc_standards=specs if specs is not None else [_qc("std1", "Digest-QC")],
+            qc_interval=interval,
         ).create()
-        positions = [r.position for r in runlist.runs]
-        assert positions == ["A1", "B1", "A2", "B2", "A3", "B3"]
 
-    def test_qc_runs_are_not_scrambled(self):
-        runlist = RunListCreator(
-            submission_tag="subm-1234",
-            sample_list=_sample_list(4),
-            free_plate_positions=[_plate(8)],
-            user=_StubUser(),
-            scramble=True,
-            qc_standards=[_qc("std1", "Digest-QC"), _qc("std2", "MS-QC")],
-        ).create()
-        qc_runs = runlist.runs[-2:]
-        assert [r.qc_standard_tag for r in qc_runs] == ["std1", "std2"]
-        assert [r.measurement_index for r in qc_runs] == [4, 5]
+    def test_begin_and_end_qc_runs(self):
+        runlist = self._create(4, 8)
+        assert runlist.n_runs == 6
+        assert runlist.runs[0].qc_standard_tag == "std1"
+        assert runlist.runs[-1].qc_standard_tag == "std1"
+        assert all(r.qc_standard_tag is None for r in runlist.runs[1:-1])
+        assert [r.measurement_index for r in runlist.runs] == list(range(6))
 
-    def test_duplicate_standard_tags_create_multiple_qc_runs(self):
-        runlist = RunListCreator(
-            submission_tag="subm-1234",
-            sample_list=_sample_list(2),
-            free_plate_positions=[_plate(6)],
-            user=_StubUser(),
-            scramble=False,
-            qc_standards=[_qc("std1", "Digest-QC"), _qc("std1", "Digest-QC"), _qc("std1", "Digest-QC")],
-        ).create()
-        qc_runs = runlist.runs[2:]
-        assert len(qc_runs) == 3
-        assert all(r.qc_standard_tag == "std1" for r in qc_runs)
-        assert [r.name.split("_")[2] for r in qc_runs] == ["1", "2", "3"]
+    def test_qc_run_name_pattern(self):
+        runlist = self._create(4, 8)
+        for i, run in enumerate([runlist.runs[0], runlist.runs[-1]], start=1):
+            parts = run.name.split("_")
+            assert parts[0] == "20240101"
+            assert parts[1] == "Digest-QC"
+            assert parts[2] == str(i)
+            assert len(parts[3]) == 4  # the random run tag
+        assert all(r.sample_index is None and r.sample_tag is None
+                   for r in (runlist.runs[0], runlist.runs[-1]))
+
+    def test_intermediate_qc_runs_with_interval(self):
+        # 5 samples, interval 2 -> (5-1)//2 = 2 intermediates after sample runs 2 and 4
+        runlist = self._create(5, 12, interval=2)
+        qc_indices = [r.measurement_index for r in runlist.runs if r.qc_standard_tag]
+        assert qc_indices == [0, 3, 6, 8]  # begin, after 2 samples, after 4 samples, end
+        assert runlist.n_runs == 9
+
+    def test_interval_20_with_45_samples(self):
+        runlist = self._create(45, 60, interval=20)
+        qc_indices = [r.measurement_index for r in runlist.runs if r.qc_standard_tag]
+        assert qc_indices == [0, 21, 42, 48]
+
+    def test_no_intermediates_when_samples_not_above_interval(self):
+        runlist = self._create(20, 30, interval=20)
+        qc_indices = [r.measurement_index for r in runlist.runs if r.qc_standard_tag]
+        assert qc_indices == [0, 21]
+
+    def test_free_well_limit_drops_intermediates_first(self):
+        # 4 samples, interval 2 -> desired 3 QCs, but only 2 free wells for QCs -> begin + end
+        runlist = self._create(4, 6, interval=2)
+        qc_indices = [r.measurement_index for r in runlist.runs if r.qc_standard_tag]
+        assert qc_indices == [0, 5]
+
+    def test_free_well_limit_keeps_begin_when_only_one_well(self):
+        runlist = self._create(4, 5)
+        qc_runs = [r for r in runlist.runs if r.qc_standard_tag]
+        assert len(qc_runs) == 1
+        assert qc_runs[0].measurement_index == 0
+
+    def test_no_free_wells_means_no_qc_runs(self):
+        runlist = self._create(4, 4)
+        assert all(r.qc_standard_tag is None for r in runlist.runs)
+        assert runlist.n_runs == 4
+
+    def test_standards_are_cycled_in_measurement_order(self):
+        runlist = self._create(4, 8, specs=[_qc("std1", "Digest-QC"), _qc("std2", "MS-QC")])
+        assert runlist.runs[0].qc_standard_tag == "std1"
+        assert runlist.runs[-1].qc_standard_tag == "std2"
+        # names carry the prefix of the cycled standard
+        assert runlist.runs[0].name.split("_")[1] == "Digest-QC"
+        assert runlist.runs[-1].name.split("_")[1] == "MS-QC"
+
+    def test_qc_runs_occupy_the_next_free_wells(self):
+        runlist = self._create(4, 8)
+        qc_positions = [r.position for r in runlist.runs if r.qc_standard_tag]
+        assert qc_positions == ["A5", "A6"]  # samples took A1-A4
+
+    def test_qc_runs_surround_scrambled_samples(self):
+        runlist = self._create(6, 10, scramble=True)
+        assert runlist.runs[0].qc_standard_tag == "std1"
+        assert runlist.runs[-1].qc_standard_tag == "std1"
+        assert all(r.qc_standard_tag is None for r in runlist.runs[1:-1])
 
     def test_missing_prefix_falls_back_to_qc(self):
-        runlist = RunListCreator(
-            submission_tag="subm-1234",
-            sample_list=_sample_list(2),
-            free_plate_positions=[_plate(4)],
-            user=_StubUser(),
-            scramble=False,
-            qc_standards=[_qc("std1", None)],
-        ).create()
-        assert runlist.runs[-1].name.split("_")[1] == "QC"
-
-    def test_free_well_validation_includes_qc_runs(self):
-        with pytest.raises(ValueError, match="including 3 QC runs"):
-            RunListCreator(
-                submission_tag="subm-1234",
-                sample_list=_sample_list(4),
-                free_plate_positions=[_plate(6)],  # 4 samples + 3 QC = 7 > 6
-                user=_StubUser(),
-                scramble=False,
-                qc_standards=[_qc("std1", "P"), _qc("std2", "P"), _qc("std3", "P")],
-            ).create()
+        runlist = self._create(2, 4, specs=[_qc("std1", None)])
+        assert runlist.runs[0].name.split("_")[1] == "QC"
 
     def test_no_qc_standards_leaves_runlist_unchanged(self):
-        runlist = RunListCreator(
-            submission_tag="subm-1234",
-            sample_list=_sample_list(4),
-            free_plate_positions=[_plate(4)],
-            user=_StubUser(),
-            scramble=False,
-        ).create()
+        runlist = self._create(4, 4, specs=[])
         assert runlist.n_runs == 4
         assert all(r.qc_standard_tag is None for r in runlist.runs)
+
+    def test_sample_runs_still_require_enough_wells(self):
+        with pytest.raises(ValueError, match="smaller than the number of runs"):
+            self._create(4, 3)
 
 
 class _FakeResult:
@@ -239,7 +227,7 @@ class TestGetStandardsOfSubmission:
         assert qc.get_standards_of_submission(submission_tag="subm-1234") == []
         query = driver.queries[0]
         assert "(sub)-[:HAS_RUNLIST]->(rl:RunList)-[:HAS_RUN]->(r:Run)-[:USES_STANDARD]->(std_run:QCStandard)" in query
-        assert "(sub)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w:ExecutionWell)-[:USES_STANDARD]->(std_well:QCStandard)" in query
+        assert "<-[:HAS_WELL]-(e:ModularProcedureExecution)-[:HAS_WELL]->(qcw:ExecutionWell)-[:USES_STANDARD]->(std_well:QCStandard)" in query
         assert driver.calls[0]["params"]["submission_tag"] == "subm-1234"
 
     def test_results_are_mapped_to_response_models(self):
@@ -381,6 +369,26 @@ class TestProcedureExecutionQCWells:
             execution_tag="ex1", execution=execution, design=self._design(), wells_blocked=False)
         assert not any("USES_STANDARD" in c["query"] for c in driver.calls)
 
+    def test_store_execution_design_links_input_qc_well_to_standard(self):
+        from lib.database.neo4j.Procedures import Neo4JModularProcedures
+
+        execution = self._execution()
+        execution.input_wells.append(
+            type(execution.input_wells[0])(position="B1", sample_tags=[], qc_standard_tag="std2"))
+        design = self._design()
+        design["input_keys"].add(("plt_in", "B1"))
+        driver = _FakeDriver()
+        procedures = Neo4JModularProcedures(driver)
+        procedures._store_execution_design(
+            execution_tag="ex1", execution=execution, design=design, wells_blocked=False)
+
+        qc_calls = [c for c in driver.calls if "USES_STANDARD" in c["query"]]
+        assert len(qc_calls) == 2  # one input well, one output well
+        input_call = [c for c in qc_calls if "side : 'INPUT'" in c["query"]]
+        assert len(input_call) == 1
+        assert input_call[0]["params"]["qc_standard_tag"] == "std2"
+        assert input_call[0]["params"]["position"] == "B1"
+
     def test_get_execution_reads_qc_standard_tag(self):
         from lib.database.neo4j.Procedures import Neo4JModularProcedures
 
@@ -404,3 +412,6 @@ class TestProcedureExecutionQCWells:
         output_query = [q for q in driver.queries if "side : 'OUTPUT'" in q and "RETURN {position" in q]
         assert len(output_query) == 1
         assert "qc_standard_tag: w.qc_standard_tag" in output_query[0]
+        input_query = [q for q in driver.queries if "side : 'INPUT'" in q and "RETURN {position" in q]
+        assert len(input_query) == 1
+        assert "qc_standard_tag: w.qc_standard_tag" in input_query[0]

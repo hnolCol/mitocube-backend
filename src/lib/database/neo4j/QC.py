@@ -245,13 +245,14 @@ class Neo4JQC(QCABC):
     def get_standards_of_submission(self, submission_tag : str) -> List[QCStandardResponseModel]:
         """
         Returns the distinct QC standards associated with a submission, both via the QC runs
-        of its runlists and via the QC wells of the procedure executions its samples were
-        placed in.
+        of its runlists and via the QC wells (input and output side) of the procedure
+        executions its samples were placed in.
         """
         query = (
             "MATCH (sub:Submission {tag : $submission_tag}) "
             "OPTIONAL MATCH (sub)-[:HAS_RUNLIST]->(rl:RunList)-[:HAS_RUN]->(r:Run)-[:USES_STANDARD]->(std_run:QCStandard) "
-            "OPTIONAL MATCH (sub)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w:ExecutionWell)-[:USES_STANDARD]->(std_well:QCStandard) "
+            "OPTIONAL MATCH (sub)-[:HAS_SAMPLE]->(s:Sample)-[:IN_WELL]->(w:ExecutionWell) "
+            "<-[:HAS_WELL]-(e:ModularProcedureExecution)-[:HAS_WELL]->(qcw:ExecutionWell)-[:USES_STANDARD]->(std_well:QCStandard) "
             "WITH collect(DISTINCT std_run) + collect(DISTINCT std_well) AS stds "
             "UNWIND stds AS std "
             "WITH DISTINCT std "

@@ -179,8 +179,8 @@ class QCABC(ABC):
         """
         Returns the QC standards associated with a submission: the standards of the QC runs
         of its runlists (Run-[:USES_STANDARD]->QCStandard) and the standards of the QC wells
-        of the procedure executions its samples were placed in (output wells with
-        ExecutionWell-[:USES_STANDARD]->QCStandard).
+        (input and output side) of the procedure executions its samples were placed in
+        (ExecutionWell-[:USES_STANDARD]->QCStandard).
 
         Parameters
         ----------

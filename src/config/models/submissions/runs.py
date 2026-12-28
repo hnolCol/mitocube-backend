@@ -52,9 +52,14 @@ class RunListRequestPropsModel(BaseModel):
     instrument_tags : List[str] = []
     plate_tags : Optional[List[str]] = None  
     qc_standard_tags : List[str] = []
-    """Tags of the QC standards to include as QC runs in the runlist. The same tag may appear
-    multiple times (one QC run per occurrence). Each QC run occupies one free plate well and is
-    named YYYYMMDD_<prefix of the standard>_<index>_<run_tag>."""
+    """Tags of the QC standards to include as QC runs in the runlist. The standards are cycled
+    in order across the QC runs (measurement order). Each QC run occupies one free plate well
+    and is named YYYYMMDD_<prefix of the standard>_<index>_<run_tag>."""
+    qc_interval : int = 0
+    """Interval for intermediate QC runs: if > 0 and there are more sample runs than the
+    interval, one additional QC run is placed after every qc_interval sample runs (in addition
+    to the QC runs at the beginning and the end). 0 (default): only beginning and end.
+    The number of QC runs is limited by the free wells (intermediates are dropped first)."""
 
 
 class QCRunSpecModel(BaseModel):

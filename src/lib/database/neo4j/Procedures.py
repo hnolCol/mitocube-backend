@@ -917,7 +917,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
         output_well_samples = {key: set() for key in output_keys}
         outputs_per_sample = {}
         for well in execution.input_wells:
-            if len(well.sample_tags) == 0:
+            if len(well.sample_tags) == 0 and not getattr(well, "qc_standard_tag", None):
                 raise ValueError(f"Input well {well.position} has no samples.")
             for output_ref in well.output_positions:
                 output_plate_tag, output_position = split_well_ref(output_ref, output_plates[0])
@@ -948,8 +948,9 @@ class Neo4JModularProcedures(ModularProceduresABC):
         if len(missing_samples) > 0:
             raise ValueError(f"Samples not found: {', '.join(missing_samples)}")
 
-        # QC runs on the output plate reference QC standards that must exist
-        qc_standard_tags = sorted({getattr(well, "qc_standard_tag", None) for well in execution.output_wells
+        # QC runs on the input and output plates reference QC standards that must exist
+        qc_standard_tags = sorted({getattr(well, "qc_standard_tag", None)
+                                   for well in list(execution.input_wells) + list(execution.output_wells)
                                    if getattr(well, "qc_standard_tag", None)})
         if len(qc_standard_tags) > 0:
             missing_standards = self._driver.execute_query(
@@ -1072,6 +1073,16 @@ class Neo4JModularProcedures(ModularProceduresABC):
                 routing_="w", execution_tag=execution_tag, position=well.position, plate_tag=plate_tag,
                 row_index=row_index, column_index=column_index,
                 output_positions=sorted(well.output_positions), sample_tags=sorted(well.sample_tags))
+            if getattr(well, "qc_standard_tag", None):
+                self._driver.execute_query(
+                    "MATCH (w:ExecutionWell {execution_tag : $execution_tag, position : $position, "
+                    "plate_tag : $plate_tag, side : 'INPUT'}) "
+                    "SET w.qc_standard_tag = $qc_standard_tag "
+                    "WITH w "
+                    "MATCH (std:QCStandard {tag : $qc_standard_tag}) "
+                    "MERGE (w)-[:USES_STANDARD]->(std) ",
+                    routing_="w", execution_tag=execution_tag, position=well.position,
+                    plate_tag=plate_tag, qc_standard_tag=well.qc_standard_tag)
 
         for well in execution.output_wells:
             row_index, column_index = self._parse_position(well.position)
@@ -1153,6 +1164,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
             responsible_user_tag=execution.responsible_user_tag,
             input_wells=[{"position": w.position, "plate_tag": _stored_plate(w, "input"),
                           "sample_tags": list(w.sample_tags),
+                          "qc_standard_tag": getattr(w, "qc_standard_tag", None),
                           "output_positions": list(w.output_positions)} for w in execution.input_wells],
             output_wells=[{"position": w.position, "plate_tag": _stored_plate(w, "output"),
                            "sample_tags": list(w.sample_tags),
@@ -1460,6 +1472,7 @@ class Neo4JModularProcedures(ModularProceduresABC):
             "RETURN {position: w.position, plate_tag: w.plate_tag, row_index: w.row_index, "
             "column_index: w.column_index, "
             "sample_tags: [tag IN sample_tags WHERE tag IS NOT NULL], output_positions: w.output_positions, "
+            "qc_standard_tag: w.qc_standard_tag, "
             "metrics: [metric IN metrics WHERE metric IS NOT NULL]} as well "
             "ORDER BY w.plate_tag, w.row_index, w.column_index",
             routing_="r", execution_tag=execution_tag, result_transformer_=Result.data)
