@@ -156,7 +156,7 @@ class RunListCreator:
             raise ValueError(f"Number of free wells in plate positions ({free_wells_total}) is smaller than the number of runs ({self._number_samples}).")
 
 
-    def _assign_runs_to_plate_wells(self, run_names : List[str], suffix : str, aggregated_samples : List[List[int]] = [], skip_free_wells : int = 0) -> pd.DataFrame:
+    def _assign_runs_to_plate_wells(self, run_names : List[str], suffix : str, aggregated_samples : List[List[int]] = [], from_end : bool = False) -> pd.DataFrame:
         """
         Assigns each run to a free position in the plates.
 
@@ -172,6 +172,13 @@ class RunListCreator:
         aggregated_samples : List[List[int]], optional
             The sample indices that were pooled for a run (if aggregated_on is not None). If an empty list is provided, the
             aggregated_samples column in the output list of dicts will be an empty list. 
+
+        from_end : bool, default False
+            If True, the runs are assigned to the LAST free wells in fill order (clustered at the
+            end of the plate: the last row when filling rows first, the last column when filling
+            columns first) instead of the first free wells. Used for the QC runs, whose
+            surrounding happens in the runlist measurement order (which may be scrambled), not
+            by their plate position.
         
         Returns
         -------
@@ -189,9 +196,37 @@ class RunListCreator:
             ```
                 
         """
-     
+        if from_end:
+            # collect the free wells in fill order and assign the runs to the LAST free wells
+            free_positions = []
+            for plate_index, plate in enumerate(self._free_plate_positions):
+                n_columns = len(plate[0]) #number of columns 
+                n_rows = len(plate) #number of rows
+                column_labels = np.arange(1,n_columns+1)
+                row_labels = string.ascii_uppercase[:n_rows]
+
+                if self._rows_first:
+                    for row_index,rows in enumerate(plate):
+                        for column_idx, is_well_free in enumerate(rows):
+                            if is_well_free:
+                                free_positions.append((plate_index, column_idx, row_index,
+                                    f"{row_labels[row_index]}{column_labels[column_idx]}"))
+                else:
+                    for column_idx in np.arange(n_columns):
+                        for row_index in np.arange(n_rows):
+                            if plate[row_index][column_idx]:
+                                free_positions.append((plate_index, column_idx, row_index,
+                                    f"{row_labels[row_index]}{column_labels[column_idx]}"))
+
+            free_positions = free_positions[max(0, len(free_positions) - len(run_names)):]
+            assigned_runs = [self._get_run_well_assignment(
+                                plate_index, column_idx, row_index, position,
+                                run_names[index], suffix,
+                                aggregated_samples[index] if len(aggregated_samples) else [])
+                            for index, (plate_index, column_idx, row_index, position) in enumerate(free_positions)]
+            return pd.DataFrame().from_dict(assigned_runs)
+
         index = 0
-        free_well_counter = 0
         assigned_runs = []
         for plate_index, plate in enumerate(self._free_plate_positions):
             n_columns = len(plate[0]) #number of columns 
@@ -205,9 +240,6 @@ class RunListCreator:
                         if index == len(run_names):
                             break 
                         if is_well_free:
-                            free_well_counter += 1
-                            if free_well_counter <= skip_free_wells:
-                                continue
                             position = f"{row_labels[row_index]}{column_labels[column_idx]}"
                             assigned_runs.append(
                                 self._get_run_well_assignment(
@@ -227,9 +259,6 @@ class RunListCreator:
                         if index == len(run_names):
                             break 
                         if is_well_free:
-                            free_well_counter += 1
-                            if free_well_counter <= skip_free_wells:
-                                continue
                             position = f"{row_labels[row_index]}{column_labels[column_idx]}"
                             assigned_runs.append(
                                 self._get_run_well_assignment(
@@ -333,9 +362,12 @@ class RunListCreator:
         the interval — one QC run after every qc_interval sample runs. The QC standards are
         cycled in order across the QC runs (measurement order). The number of QC runs is
         limited by the free wells: intermediate QC runs are dropped first, then the end QC run.
-        The QC runs occupy the next free wells in fill order and are named
-        YYYYMMDD_<prefix of the standard>_<index>_<run_tag>, with the date taken from the
-        sample names (all sample names lead with the same YYYYMMDD date string).
+        The QC runs are clustered in the LAST free wells in fill order (the last row when
+        filling rows first, the last column when filling columns first): their surrounding
+        happens in the runlist measurement order (which may be scrambled), not by plate
+        position. They are named YYYYMMDD_<prefix of the standard>_<index>_<run_tag>, with
+        the date taken from the sample names (all sample names lead with the same YYYYMMDD
+        date string).
         """
         n_samples = len(sample_runs)
         free_total = int(sum(int(np.sum(plate)) for plate in self._free_plate_positions))
@@ -354,7 +386,7 @@ class RunListCreator:
         specs = [self._qc_standards[k % len(self._qc_standards)] for k in range(n_qc_total)]
         date_string = self._sample_list.index[0].split("_", maxsplit=1)[0]
         qc_run_names = [f"{date_string}_{spec.prefix or 'QC'}_{k + 1}" for k, spec in enumerate(specs)]
-        qc_assigned = self._assign_runs_to_plate_wells(qc_run_names, "", skip_free_wells=n_samples)
+        qc_assigned = self._assign_runs_to_plate_wells(qc_run_names, "", from_end=True)
         qc_records = qc_assigned.reset_index(drop=True).to_dict(orient="records")
         for record, spec in zip(qc_records, specs):
             record["qc_standard_tag"] = spec.qc_standard_tag

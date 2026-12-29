@@ -122,10 +122,37 @@ class TestRunListCreatorQCRuns:
         assert runlist.runs[0].name.split("_")[1] == "Digest-QC"
         assert runlist.runs[-1].name.split("_")[1] == "MS-QC"
 
-    def test_qc_runs_occupy_the_next_free_wells(self):
+    def test_qc_runs_occupy_the_last_free_wells(self):
+        # rows first, single row: samples take A1-A4, the QCs cluster in the last free wells
         runlist = self._create(4, 8)
         qc_positions = [r.position for r in runlist.runs if r.qc_standard_tag]
-        assert qc_positions == ["A5", "A6"]  # samples took A1-A4
+        assert qc_positions == ["A7", "A8"]
+        # columns first (2 rows x 4 columns): fill order A1,B1,A2,B2,... -> QCs in the last column
+        runlist = self._create(4, 8, rows_first=False)
+        qc_positions = [r.position for r in runlist.runs if r.qc_standard_tag]
+        assert qc_positions == ["A4", "B4"]
+
+    def test_qc_runs_cluster_in_the_last_row(self):
+        # rows first on a 2 row x 4 column plate: samples take A1-A4, the QCs cluster in row B
+        samples = pd.DataFrame(
+            {"attribute": list(range(4))},
+            index=[f"20240101_kXeMa_{i}" for i in range(4)],
+        )
+        runlist = RunListCreator(
+            submission_tag="subm-1234",
+            sample_list=samples,
+            free_plate_positions=[[[True] * 4, [True] * 4]],
+            user=_StubUser(),
+            scramble=False,
+            rows_first=True,
+            add_user_initials=False,
+            qc_standards=[_qc("std1", "Digest-QC")],
+            qc_interval=0,
+        ).create()
+        qc_positions = [r.position for r in runlist.runs if r.qc_standard_tag]
+        assert qc_positions == ["B3", "B4"]
+        sample_positions = [r.position for r in runlist.runs if not r.qc_standard_tag]
+        assert sample_positions == ["A1", "A2", "A3", "A4"]
 
     def test_qc_runs_surround_scrambled_samples(self):
         runlist = self._create(6, 10, scramble=True)
