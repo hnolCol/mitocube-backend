@@ -60,6 +60,7 @@ from lib.database.abstract.Plates import PlatesABC
 from lib.database.abstract.AttributeRequests import AttributeRequestsABC
 from lib.database.abstract.DepositionRequests import DepositionRequestsABC
 from lib.database.abstract.PATs import PATABC
+from lib.database.abstract.Notifications import NotificationEmailsABC
 
 
 
@@ -140,6 +141,7 @@ class DatabaseABC(ABC):
     attribute_requests : AttributeRequestsABC = None
     deposition_requests : DepositionRequestsABC = None
     pats : PATABC = None
+    notification_emails : NotificationEmailsABC = None
     sequences : SequencesABC = None
     sample_processing_states : SampleProcessingStatesABC = None
     states : StatesABC = None

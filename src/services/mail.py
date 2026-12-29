@@ -21,7 +21,8 @@ templates = [email_settings.mail_verification_template,
              email_settings.mail_attribute_request_reviewed_template,
              email_settings.mail_ticket_received_template,
              email_settings.mail_ticket_new_template,
-             email_settings.mail_ticket_resolved_template]
+             email_settings.mail_ticket_resolved_template,
+             email_settings.mail_notification_template]
 
 MAIL_CONFIG = ConnectionConfig(
                 MAIL_USERNAME=email_settings.mail_username,
