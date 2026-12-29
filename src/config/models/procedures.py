@@ -204,10 +204,13 @@ def split_well_ref(ref, default_plate_tag=None):
 
 class ExecutionInputWellModel(BaseModel):
     """An input plate well of a procedure execution with its samples and the output wells it is
-    transferred to. `plate_tag` is the input plate the well is on (None: the primary input plate)."""
+    transferred to. `plate_tag` is the input plate the well is on (None: the primary input plate).
+    A well with a `qc_standard_tag` is a QC run (e.g. a digestion QC processed alongside the
+    samples): it holds no samples and is linked to the standard via USES_STANDARD."""
     position : str
     plate_tag : Optional[str] = None
     sample_tags : List[str] = Field(default_factory=list)
+    qc_standard_tag : Optional[str] = None
     output_positions : List[str] = Field(default_factory=list)
     """Output wells this input well is transferred to: plain positions (primary output plate) or
     plate-qualified refs ("plate_tag:A1" for the additional output plates)."""
@@ -216,10 +219,13 @@ class ExecutionInputWellModel(BaseModel):
 
 class ExecutionOutputWellModel(BaseModel):
     """An output plate well of a procedure execution with its condition applications. `plate_tag`
-    is the output plate the well is on (None: the primary output plate)."""
+    is the output plate the well is on (None: the primary output plate). A well with a
+    `qc_standard_tag` is a QC run: it holds no samples but measures the given QC standard
+    (linked via USES_STANDARD)."""
     position : str
     plate_tag : Optional[str] = None
     condition_application_tags : List[str] = Field(default_factory=list)
+    qc_standard_tag : Optional[str] = None
 
 
 
@@ -282,12 +288,14 @@ class FinishProcedureExecutionModel(BaseModel):
 
 class ProcedureExecutionInputWellModel(BaseModel):
     """A stored input well of a procedure execution. `plate_tag` is the input plate the well is on
-    (for single-plate executions it equals the primary input plate)."""
+    (for single-plate executions it equals the primary input plate). A well with a
+    `qc_standard_tag` is a QC run measuring that QC standard (no samples)."""
     position : str
     plate_tag : Optional[str] = None
     row_index : int
     column_index : int
     sample_tags : List[str] = Field(default_factory=list)
+    qc_standard_tag : Optional[str] = None
     output_positions : List[str] = Field(default_factory=list)
     """Plate-qualified where needed: plain positions refer to the primary output plate, wells on the
     additional output plates are referenced as "plate_tag:A1"."""
@@ -297,13 +305,15 @@ class ProcedureExecutionInputWellModel(BaseModel):
 
 class ProcedureExecutionOutputWellModel(BaseModel):
     """A stored output well of a procedure execution. The sample tags are derived from the transfer
-    map (pooling and splitting supported). `plate_tag` is the output plate the well is on."""
+    map (pooling and splitting supported). `plate_tag` is the output plate the well is on.
+    A well with a `qc_standard_tag` is a QC run measuring that QC standard (no samples)."""
     position : str
     plate_tag : Optional[str] = None
     row_index : int
     column_index : int
     sample_tags : List[str] = Field(default_factory=list)
     condition_application_tags : List[str] = Field(default_factory=list)
+    qc_standard_tag : Optional[str] = None
     metrics : List[ProcedureExecutionWellMetricModel] = Field(default_factory=list)
 
 

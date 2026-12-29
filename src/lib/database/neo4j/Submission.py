@@ -1495,7 +1495,8 @@ class Neo4JSubmissions(SubmissionsABC):
                 "   measurement_index: run.measurement_index, "
                 "   plate_index: run.plate_index, row_index: run.row_index, "
                 "   column_index: run.column_index, position: run.position, "
-                "   sample_index: run.sample_index, fraction_index: run.fraction_index}) "
+                "   sample_index: run.sample_index, fraction_index: run.fraction_index, "
+                "   qc_standard_tag: run.qc_standard_tag}) "
                 "MERGE (rl)-[:HAS_RUN]->(r) "
             )
             params = {
@@ -1531,7 +1532,8 @@ class Neo4JSubmissions(SubmissionsABC):
                 "   measurement_index: run.measurement_index, "
                 "   plate_index: run.plate_index, row_index: run.row_index, "
                 "   column_index: run.column_index, position: run.position, "
-                "   sample_index: run.sample_index, fraction_index: run.fraction_index}) "
+                "   sample_index: run.sample_index, fraction_index: run.fraction_index, "
+                "   qc_standard_tag: run.qc_standard_tag}) "
                 "MERGE (rl)-[:HAS_RUN]->(r) "
             )
             params = {
@@ -1566,6 +1568,20 @@ class Neo4JSubmissions(SubmissionsABC):
                 "    o.position = link.position "
             )
             self._driver.execute_query(query_plates, routing_="w", rl_tag=rl_tag, links=plate_links)
+
+        # Link QC runs to their QC standard
+        qc_links = [
+            {"run_tag": run_tag(r), "qc_standard_tag": r.qc_standard_tag}
+            for r in runlist.runs if r.qc_standard_tag is not None
+        ]
+        if qc_links:
+            query_qc = (
+                "UNWIND $links AS link "
+                "MATCH (:RunList {tag: $rl_tag})-[:HAS_RUN]->(r:Run {tag: link.run_tag}) "
+                "MATCH (std:QCStandard {tag: link.qc_standard_tag}) "
+                "MERGE (r)-[:USES_STANDARD]->(std) "
+            )
+            self._driver.execute_query(query_qc, routing_="w", rl_tag=rl_tag, links=qc_links)
         
         # Link each Run to its Sample via sample_index (pooled runs have no sample_index and are skipped here)
         query_measures = (

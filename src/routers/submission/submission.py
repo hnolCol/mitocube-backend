@@ -31,7 +31,8 @@ from config.models.submissions.submissions import SubmissionIDResponse, Submissi
 from config.models.submissions.states import StateChangeModel
 from config.models.submissions.timeline import TimeLineEntryModel, TimeLineModel
 from config.models.timeline import TimelineInputModel
-from config.models.submissions.runs import RunListRequestPropsModel, RunListResponseModel
+from config.models.submissions.runs import RunListRequestPropsModel, RunListResponseModel, QCRunSpecModel
+from config.models.performance import QCStandardResponseModel
 
 
 
@@ -998,12 +999,21 @@ def create_submission_runlist(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    qc_standards = []
+    if len(runlist_props.qc_standard_tags) > 0:
+        all_standards = {std.tag: std for std in db.qc.get_standards()}
+        for std_tag in runlist_props.qc_standard_tags:
+            if std_tag not in all_standards:
+                raise HTTPException(status_code=404, detail=f"QC standard with tag {std_tag} not found.")
+            qc_standards.append(QCRunSpecModel(qc_standard_tag=std_tag, prefix=all_standards[std_tag].prefix))
+
     try:
         runlist = RunListCreator(
             submission_tag=submission_tag,
             sample_list=samples_df,
             user=user,
-            **runlist_props.model_dump(exclude={"instrument_tags", "plate_tags"})
+            qc_standards=qc_standards,
+            **runlist_props.model_dump(exclude={"instrument_tags", "plate_tags", "qc_standard_tags"})
         ).create()
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1052,6 +1062,15 @@ def get_submission_runlists(submission_tag: str, user: UserModel = Depends(get_u
             user_lastname=ru.lastname if ru else "",
         ))
     return responses
+
+
+@router.get("/submissions/{submission_tag}/qc_standards", response_model=List[QCStandardResponseModel], tags=["Runlist", "QCStandards"])
+def get_submission_qc_standards(submission_tag: str, user: UserModel = Depends(get_user_from_token), db : DatabaseABC = Depends(get_db)):
+    """Returns the QC standards associated with the submission: the standards of the QC runs
+    of its runlists (Run-[:USES_STANDARD]->QCStandard) and the standards of the QC wells of its
+    procedure executions (output wells of the executions its samples were placed in)."""
+    check_submission_access(submission_tag = submission_tag, user = user, db = db)
+    return db.qc.get_standards_of_submission(submission_tag = submission_tag)
 
 
 @router.get("/submissions/{submission_tag}/runlist/{rl_tag}", response_model=RunListResponseModel, tags=["Runlist"]) 
